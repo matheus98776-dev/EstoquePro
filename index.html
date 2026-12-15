@@ -1,0 +1,1521 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StockCheck Pro | Conferência & Auditoria de Estoque</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- SheetJS (XLSX) para leitura e exportação de Excel e CSV -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        navy: {
+                            800: '#1e293b',
+                            900: '#0f172a',
+                            950: '#090d16'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #f1f5f9;
+            color: #0f172a;
+        }
+
+        .scan-pulse {
+            animation: pulseRing 0.45s cubic-bezier(0.24, 0, 0.38, 1);
+        }
+
+        @keyframes pulseRing {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.01); }
+            100% { transform: scale(1); }
+        }
+
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        @media print {
+            body {
+                background-color: #ffffff !important;
+                color: #000000 !important;
+                font-size: 12px;
+            }
+            .no-print {
+                display: none !important;
+            }
+            #reportModal {
+                position: static !important;
+                background: white !important;
+                padding: 0 !important;
+                overflow: visible !important;
+                display: block !important;
+            }
+            #reportModalContent {
+                box-shadow: none !important;
+                border: none !important;
+                max-width: 100% !important;
+                width: 100% !important;
+                max-height: none !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            .print-break-inside {
+                break-inside: avoid;
+            }
+            table {
+                width: 100% !important;
+                border-collapse: collapse !important;
+            }
+            th, td {
+                border: 1px solid #cbd5e1 !important;
+                padding: 6px 8px !important;
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-blue-600 selection:text-white">
+
+    <!-- NAVBAR / CABEÇALHO CORPORATIVO -->
+    <header class="bg-navy-900 text-white shadow-lg border-b border-slate-800 sticky top-0 z-30 no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between py-3.5 gap-3">
+                <!-- Logo & Título -->
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center shadow-inner shadow-blue-400/30">
+                            <i class="ph-bold ph-barcode text-2xl text-white"></i>
+                        </div>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <h1 class="text-lg sm:text-xl font-bold tracking-tight">StockCheck <span class="text-blue-400">Pro</span></h1>
+                                <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">WMS v2.5</span>
+                            </div>
+                            <p class="text-xs text-slate-400">Auditoria & Conferência de Inventário Físico</p>
+                        </div>
+                    </div>
+
+                    <button id="soundToggleMobile" onclick="toggleSound()" class="md:hidden p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition" title="Ativar/Desativar Bip Sonoro">
+                        <i id="soundIconMobile" class="ph-bold ph-speaker-high text-lg text-emerald-400"></i>
+                    </button>
+                </div>
+
+                <!-- Barra de Ações Principais -->
+                <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+                    <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleFileUpload(event)">
+
+                    <button onclick="downloadSampleSpreadsheet()" class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer" title="Baixar planilha exemplo para testar o sistema">
+                        <i class="ph-bold ph-download-simple text-base text-slate-400"></i>
+                        <span class="hidden lg:inline">Planilha Exemplo</span>
+                        <span class="lg:hidden">Exemplo</span>
+                    </button>
+
+                    <button onclick="document.getElementById('fileInput').click()" class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-950 transition cursor-pointer">
+                        <i class="ph-bold ph-file-xls text-lg"></i>
+                        <span>Importar Planilha de Estoque</span>
+                    </button>
+
+                    <button onclick="openNewCountModal()" class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 hover:bg-amber-600/20 hover:text-amber-300 hover:border-amber-500/40 text-slate-200 border border-slate-700 transition cursor-pointer">
+                        <i class="ph-bold ph-arrows-counter-clockwise text-base"></i>
+                        <span>Nova contagem</span>
+                    </button>
+
+                    <button onclick="generateReport()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-950/50 transition cursor-pointer">
+                        <i class="ph-bold ph-chart-bar text-lg"></i>
+                        <span>Gerar relatório</span>
+                    </button>
+
+                    <button id="soundToggleDesktop" onclick="toggleSound()" class="hidden md:inline-flex items-center justify-center p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer" title="Feedback sonoro (Bip)">
+                        <i id="soundIconDesktop" class="ph-bold ph-speaker-high text-lg text-emerald-400"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- BANNER DE STATUS DA PLANILHA IMPORTADA -->
+    <div class="bg-white border-b border-slate-200 no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs sm:text-sm">
+            <div id="spreadsheetStatus" class="flex items-center gap-2.5 text-slate-600">
+                <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-100 text-amber-700">
+                    <i class="ph-bold ph-warning"></i>
+                </span>
+                <span>Nenhuma planilha base importada. <strong>Importe um arquivo (.xlsx, .xls, .csv)</strong> ou clique em <em>Planilha Exemplo</em>.</span>
+            </div>
+            <div class="flex items-center gap-3 text-xs text-slate-500">
+                <span id="autoSaveBadge" class="inline-flex items-center gap-1 text-emerald-600 font-medium">
+                    <i class="ph-fill ph-check-circle"></i> Comparação automática ativa
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <!-- CONTEÚDO PRINCIPAL -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 no-print">
+
+        <!-- CARDS DE KPI EM TEMPO REAL -->
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm flex items-start justify-between">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Base do Sistema</p>
+                    <h3 id="kpiSystemSkus" class="text-2xl sm:text-3xl font-extrabold text-slate-800 mt-1">0</h3>
+                    <p class="text-xs text-slate-500 mt-1"><span id="kpiSystemUnits" class="font-semibold text-slate-700">0</span> un. na planilha</p>
+                </div>
+                <div class="p-2.5 rounded-xl bg-slate-100 text-slate-600">
+                    <i class="ph-bold ph-database text-xl"></i>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm flex items-start justify-between">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-wider text-blue-600">Registrado / Bipado</p>
+                    <h3 id="kpiCountedUnits" class="text-2xl sm:text-3xl font-extrabold text-blue-600 mt-1">0</h3>
+                    <p class="text-xs text-slate-500 mt-1"><span id="kpiCountedSkus" class="font-semibold text-slate-700">0</span> códigos bipados</p>
+                </div>
+                <div class="p-2.5 rounded-xl bg-blue-50 text-blue-600">
+                    <i class="ph-bold ph-barcode text-xl"></i>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm flex items-start justify-between">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-wider text-rose-600">Faltando Bipar</p>
+                    <h3 id="kpiMissingToScanSkus" class="text-2xl sm:text-3xl font-extrabold text-rose-600 mt-1">0</h3>
+                    <p class="text-xs text-slate-500 mt-1"><span id="kpiMissingToScanUnits" class="font-semibold text-rose-700">0</span> un. pendentes</p>
+                </div>
+                <div class="p-2.5 rounded-xl bg-rose-50 text-rose-600">
+                    <i class="ph-bold ph-prohibit text-xl"></i>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm flex items-start justify-between">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-wider text-amber-600">Saldo Negativo</p>
+                    <h3 id="kpiNegativeSkus" class="text-2xl sm:text-3xl font-extrabold text-amber-600 mt-1">0</h3>
+                    <p class="text-xs text-slate-500 mt-1"><span id="kpiNegativeUnits" class="font-semibold text-amber-700">0</span> un. de diferença (-)</p>
+                </div>
+                <div class="p-2.5 rounded-xl bg-amber-50 text-amber-600">
+                    <i class="ph-bold ph-trend-down text-xl"></i>
+                </div>
+            </div>
+        </section>
+
+        <!-- BARRA PRINCIPAL DE LEITURA DE CÓDIGO DE BARRAS -->
+        <section id="scannerCard" class="bg-white rounded-2xl border-2 border-blue-500/30 shadow-md p-4 sm:p-6 transition-all">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
+                <div class="flex items-center gap-2.5">
+                    <span class="relative flex h-3 w-3">
+                        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
+                        <span class="relative inline-flex rounded-full h-3 w-3 bg-blue-600"></span>
+                    </span>
+                    <h2 class="text-base sm:text-lg font-bold text-slate-800">Terminal de Leitura & Comparação com Estoque</h2>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-3">
+                    <label class="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 px-3 py-1.5 rounded-xl cursor-pointer select-none">
+                        <input type="checkbox" id="autoFocusToggle" checked class="rounded text-blue-600 focus:ring-blue-500 w-4 h-4">
+                        <span>Manter foco automático no leitor</span>
+                    </label>
+
+                    <div class="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-xl">
+                        <span class="text-xs font-medium text-slate-600">Qtd por bip:</span>
+                        <input type="number" id="scanQtyInput" value="1" min="1" max="99999" class="w-16 text-center font-mono font-bold text-sm bg-white border border-slate-300 rounded-lg py-0.5 text-slate-800 focus:outline-none focus:border-blue-500">
+                    </div>
+                </div>
+            </div>
+
+            <form id="scanForm" onsubmit="handleScanSubmit(event)" class="flex flex-col sm:flex-row gap-3">
+                <div class="relative flex-1">
+                    <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                        <i class="ph-bold ph-barcode text-2xl text-blue-600"></i>
+                    </div>
+                    <input
+                        type="text"
+                        id="barcodeInput"
+                        autocomplete="off"
+                        autofocus
+                        placeholder="Digite ou bipe o código do produto (EAN / SKU) e pressione Enter..."
+                        class="w-full pl-12 pr-12 py-4 text-base sm:text-lg font-mono font-semibold bg-slate-50 border-2 border-slate-300 rounded-xl text-slate-900 placeholder:text-slate-400 placeholder:font-sans placeholder:font-normal focus:outline-none focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 transition"
+                    >
+                    <button type="button" onclick="clearBarcodeInput()" title="Limpar campo" class="absolute inset-y-0 right-0 pr-4 flex items-center text-slate-400 hover:text-slate-600">
+                        <i class="ph-bold ph-x-circle text-xl"></i>
+                    </button>
+                </div>
+
+                <button type="submit" class="px-6 py-4 rounded-xl bg-navy-900 hover:bg-blue-700 text-white font-bold text-base flex items-center justify-center gap-2 shadow-sm transition cursor-pointer shrink-0">
+                    <i class="ph-bold ph-plus-circle text-xl"></i>
+                    <span>Registrar Produto</span>
+                </button>
+            </form>
+
+            <!-- FEEDBACK INSTANTÂNEO DA ÚLTIMA LEITURA -->
+            <div id="lastScanFeedback" class="mt-4 hidden rounded-xl p-4 border transition-all"></div>
+        </section>
+
+        <!-- PAINEL COM ABAS DE COMPARAÇÃO E SEPARAÇÃO -->
+        <section class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+            <div class="p-4 sm:p-5 border-b border-slate-200 space-y-4">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div>
+                        <h3 class="text-base sm:text-lg font-bold text-slate-800 flex items-center gap-2">
+                            <i class="ph-bold ph-git-diff text-blue-600 text-xl"></i>
+                            <span>Comparação: Registrado vs. Estoque da Planilha</span>
+                        </h3>
+                        <p class="text-xs text-slate-500 mt-0.5">Separado automaticamente em abas para o que consta na planilha, o que falta bipar e o que ficou negativo.</p>
+                    </div>
+
+                    <div class="relative">
+                        <i class="ph ph-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                        <input type="text" id="searchScannedInput" oninput="renderMainTabTable()" placeholder="Buscar código ou produto..." class="pl-9 pr-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 w-full sm:w-64">
+                    </div>
+                </div>
+
+                <!-- ABAS SOLICITADAS -->
+                <div class="flex flex-wrap gap-2 pt-1">
+                    <button onclick="setMainTab('sheet_comparison')" id="mainTab-sheet_comparison" class="main-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-navy-900 text-white transition cursor-pointer">
+                        Na Planilha / Comparação (<span id="mainCount-sheet_comparison">0</span>)
+                    </button>
+                    <button onclick="setMainTab('missing_scan')" id="mainTab-missing_scan" class="main-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-rose-50 text-rose-700 hover:bg-rose-100 transition cursor-pointer">
+                        Faltando Bipar (<span id="mainCount-missing_scan">0</span>)
+                    </button>
+                    <button onclick="setMainTab('negative')" id="mainTab-negative" class="main-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-amber-50 text-amber-800 hover:bg-amber-100 transition cursor-pointer">
+                        Ficou Negativo (<span id="mainCount-negative">0</span>)
+                    </button>
+                    <button onclick="setMainTab('scanned')" id="mainTab-scanned" class="main-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-blue-50 text-blue-700 hover:bg-blue-100 transition cursor-pointer">
+                        Bipados / Registrados (<span id="mainCount-scanned">0</span>)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Tabela Responsiva -->
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-50/90 border-b border-slate-200 text-xs font-bold uppercase tracking-wider text-slate-500">
+                            <th class="py-3.5 px-4">Código / SKU</th>
+                            <th class="py-3.5 px-4">Descrição do Produto</th>
+                            <th class="py-3.5 px-4 text-center">Est. Planilha</th>
+                            <th class="py-3.5 px-4 text-center">Registrado / Bipado</th>
+                            <th class="py-3.5 px-4 text-center">Diferença</th>
+                            <th class="py-3.5 px-4">Situação</th>
+                            <th class="py-3.5 px-4 text-right">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody id="scannedTableBody" class="divide-y divide-slate-100 text-sm"></tbody>
+                </table>
+            </div>
+
+            <div id="emptyScannedState" class="py-12 px-4 text-center hidden">
+                <div class="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                    <i class="ph-bold ph-files text-3xl"></i>
+                </div>
+                <h4 id="emptyStateTitle" class="text-base font-bold text-slate-700">Nenhum registro nesta aba</h4>
+                <p id="emptyStateDesc" class="text-xs sm:text-sm text-slate-500 max-w-md mx-auto mt-1">
+                    Importe uma planilha de estoque ou bipe um produto para visualizar os dados aqui.
+                </p>
+            </div>
+        </section>
+    </main>
+
+    <!-- FOOTER -->
+    <footer class="bg-white border-t border-slate-200 py-4 px-4 text-center text-xs text-slate-500 no-print">
+        <p>StockCheck Pro &bull; Sistema Inteligente de Conferência de Estoque &bull; Suporte a Excel (.xlsx/.xls) e CSV</p>
+    </footer>
+
+    <!-- MODAL DE MAPEAMENTO DE COLUNAS -->
+    <div id="mappingModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div class="p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 rounded-lg bg-blue-100 text-blue-700">
+                        <i class="ph-bold ph-table text-xl"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-slate-800">Confirmar Colunas da Planilha</h3>
+                        <p class="text-xs text-slate-500" id="mappingFileName">arquivo.xlsx</p>
+                    </div>
+                </div>
+                <button onclick="closeMappingModal()" class="text-slate-400 hover:text-slate-600 p-1">
+                    <i class="ph-bold ph-x text-xl"></i>
+                </button>
+            </div>
+
+            <div class="p-5 space-y-4">
+                <p class="text-xs sm:text-sm text-slate-600">
+                    Selecione quais colunas da sua planilha correspondem aos campos obrigatórios do sistema:
+                </p>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Coluna do Código / SKU / EAN *</label>
+                    <select id="mapCodeCol" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:outline-none focus:border-blue-600"></select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Coluna da Descrição / Nome do Produto *</label>
+                    <select id="mapDescCol" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:outline-none focus:border-blue-600"></select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Coluna da Quantidade em Estoque *</label>
+                    <select id="mapQtyCol" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:outline-none focus:border-blue-600"></select>
+                </div>
+            </div>
+
+            <div class="p-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+                <button onclick="closeMappingModal()" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-200 transition">Cancelar</button>
+                <button onclick="confirmColumnMapping()" class="px-5 py-2 rounded-xl text-sm font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-sm transition">Confirmar e Importar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL DE CONFIRMAÇÃO: NOVA CONTAGEM -->
+    <div id="newCountModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div class="p-5 border-b border-slate-100 flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                    <i class="ph-bold ph-warning text-2xl"></i>
+                </div>
+                <div>
+                    <h3 class="font-bold text-slate-900 text-base">Iniciar Nova Contagem?</h3>
+                    <p class="text-xs text-slate-500">Esta ação zerará todas as leituras físicas atuais.</p>
+                </div>
+            </div>
+
+            <div class="p-5 space-y-3 text-sm text-slate-600">
+                <p>Escolha como deseja reiniciar o inventário:</p>
+                <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-slate-100 transition">
+                    <input type="radio" name="resetOption" value="keep_sheet" checked class="mt-1 text-blue-600">
+                    <div>
+                        <span class="font-bold text-slate-800 block">Zerar apenas a contagem física</span>
+                        <span class="text-xs text-slate-500">Mantém a planilha de estoque importada para recontar os mesmos produtos.</span>
+                    </div>
+                </label>
+                <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-slate-100 transition">
+                    <input type="radio" name="resetOption" value="clear_all" class="mt-1 text-blue-600">
+                    <div>
+                        <span class="font-bold text-slate-800 block">Limpar tudo (Contagem + Planilha)</span>
+                        <span class="text-xs text-slate-500">Apaga todos os dados para importar uma nova planilha do zero.</span>
+                    </div>
+                </label>
+            </div>
+
+            <div class="p-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+                <button onclick="closeNewCountModal()" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-200 transition">Cancelar</button>
+                <button onclick="executeNewCount()" class="px-4 py-2 rounded-xl text-sm font-bold bg-amber-600 hover:bg-amber-500 text-white shadow-sm transition">Sim, Iniciar Nova Contagem</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL / TELA DE RELATÓRIO DE AUDITORIA -->
+    <div id="reportModal" class="fixed inset-0 z-50 hidden bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-6 overflow-y-auto">
+        <div id="reportModalContent" class="bg-white rounded-2xl max-w-6xl w-full shadow-2xl border border-slate-200 flex flex-col max-h-[94vh] overflow-hidden">
+
+            <div class="p-5 sm:p-6 bg-navy-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Auditoria Final</span>
+                        <span id="reportTimestamp" class="text-xs text-slate-400"></span>
+                    </div>
+                    <h2 class="text-xl sm:text-2xl font-extrabold mt-1">Relatório de Conferência, Faltas e Negativos</h2>
+                    <p id="reportSourceFile" class="text-xs text-slate-300 mt-0.5">Base: Planilha não importada</p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2 no-print">
+                    <button onclick="exportReportToExcel()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer">
+                        <i class="ph-bold ph-file-xls text-lg"></i>
+                        <span>Exportar Excel (.xlsx)</span>
+                    </button>
+                    <button onclick="window.print()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 hover:bg-blue-500 text-white transition cursor-pointer">
+                        <i class="ph-bold ph-printer text-lg"></i>
+                        <span>Imprimir / PDF</span>
+                    </button>
+                    <button onclick="closeReportModal()" class="inline-flex items-center justify-center p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition cursor-pointer" title="Fechar Relatório">
+                        <i class="ph-bold ph-x text-xl"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div class="p-5 sm:p-6 overflow-y-auto space-y-6 flex-1">
+
+                <!-- Cards Resumo do Relatório -->
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 print-break-inside">
+                    <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                        <p class="text-[11px] font-bold uppercase text-slate-500">Na Planilha</p>
+                        <p id="repTotalSystem" class="text-xl font-extrabold text-slate-800 mt-1">0</p>
+                        <p class="text-[11px] text-slate-400">unidades</p>
+                    </div>
+
+                    <div class="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200">
+                        <p class="text-[11px] font-bold uppercase text-blue-700">Registrado / Bipado</p>
+                        <p id="repTotalCounted" class="text-xl font-extrabold text-blue-700 mt-1">0</p>
+                        <p class="text-[11px] text-blue-500">unidades bipadas</p>
+                    </div>
+
+                    <div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200">
+                        <p class="text-[11px] font-bold uppercase text-rose-700">Faltando Bipar</p>
+                        <p id="repMissingToScanSkus" class="text-xl font-extrabold text-rose-600 mt-1">0</p>
+                        <p class="text-[11px] text-rose-500"><span id="repMissingToScanUnits">0</span> un. não bipadas</p>
+                    </div>
+
+                    <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
+                        <p class="text-[11px] font-bold uppercase text-amber-700">Ficou Negativo</p>
+                        <p id="repNegativeSkus" class="text-xl font-extrabold text-amber-600 mt-1">0</p>
+                        <p class="text-[11px] text-amber-600"><span id="repTotalShortageUnits">0</span> un. em falta</p>
+                    </div>
+
+                    <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                        <p class="text-[11px] font-bold uppercase text-emerald-700">Conferidos OK</p>
+                        <p id="repOkSkus" class="text-xl font-extrabold text-emerald-600 mt-1">0</p>
+                        <p class="text-[11px] text-emerald-600">SKUs sem divergência</p>
+                    </div>
+
+                    <div class="p-3.5 rounded-xl bg-slate-900 text-white">
+                        <p class="text-[11px] font-bold uppercase text-slate-400">Acuracidade</p>
+                        <p id="repAccuracy" class="text-xl font-extrabold text-emerald-400 mt-1">0%</p>
+                        <p class="text-[11px] text-slate-400">índice de precisão</p>
+                    </div>
+                </div>
+
+                <!-- Abas do Relatório -->
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 no-print">
+                    <div class="flex flex-wrap gap-2">
+                        <button onclick="setReportTab('sheet_list')" id="tab-sheet_list" class="report-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-navy-900 text-white transition cursor-pointer">
+                            Na Planilha (<span id="count-sheet_list">0</span>)
+                        </button>
+                        <button onclick="setReportTab('missing_scan')" id="tab-missing_scan" class="report-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-rose-50 text-rose-700 hover:bg-rose-100 transition cursor-pointer">
+                            Faltando Bipar (<span id="count-missing_scan">0</span>)
+                        </button>
+                        <button onclick="setReportTab('negative')" id="tab-negative" class="report-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-amber-50 text-amber-800 hover:bg-amber-100 transition cursor-pointer">
+                            Ficou Negativo (<span id="count-negative">0</span>)
+                        </button>
+                        <button onclick="setReportTab('surplus')" id="tab-surplus" class="report-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-purple-50 text-purple-700 hover:bg-purple-100 transition cursor-pointer">
+                            Sobras / Extras (<span id="count-surplus">0</span>)
+                        </button>
+                        <button onclick="setReportTab('ok')" id="tab-ok" class="report-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition cursor-pointer">
+                            Conferidos OK (<span id="count-ok">0</span>)
+                        </button>
+                        <button onclick="setReportTab('all')" id="tab-all" class="report-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition cursor-pointer">
+                            Todos os Itens (<span id="count-all">0</span>)
+                        </button>
+                    </div>
+
+                    <div class="relative">
+                        <i class="ph ph-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                        <input type="text" id="reportSearchInput" oninput="renderReportTable()" placeholder="Buscar no relatório..." class="pl-9 pr-3 py-1.5 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:border-blue-500">
+                    </div>
+                </div>
+
+                <!-- Tabela do Relatório -->
+                <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-100 border-b border-slate-200 text-xs font-bold uppercase tracking-wider text-slate-600">
+                                <th class="py-3 px-4">Código / SKU</th>
+                                <th class="py-3 px-4">Descrição do Produto</th>
+                                <th class="py-3 px-4 text-center">Qtd. Planilha</th>
+                                <th class="py-3 px-4 text-center">Qtd. Registrada</th>
+                                <th class="py-3 px-4 text-center">Diferença</th>
+                                <th class="py-3 px-4">Classificação</th>
+                            </tr>
+                        </thead>
+                        <tbody id="reportTableBody" class="divide-y divide-slate-200 text-xs sm:text-sm"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none no-print"></div>
+
+    <script>
+        let appState = {
+            fileName: null,
+            systemStock: {},
+            scannedItems: {},
+            soundEnabled: true
+        };
+
+        let pendingRawRows = [];
+        let pendingHeaders = [];
+        let pendingFileName = '';
+
+        let currentMainTab = 'sheet_comparison';
+        let currentReportData = [];
+        let currentReportTab = 'sheet_list';
+
+        const STORAGE_KEY = 'stockcheck_pro_v2';
+
+        window.onload = function () {
+            loadFromLocalStorage();
+            setMainTab('sheet_comparison');
+            updateUI();
+            focusBarcodeInput();
+
+            document.addEventListener('click', function (e) {
+                const autoFocus = document.getElementById('autoFocusToggle').checked;
+                if (!autoFocus) return;
+
+                const isModalOpen = !document.getElementById('mappingModal').classList.contains('hidden') ||
+                                    !document.getElementById('newCountModal').classList.contains('hidden') ||
+                                    !document.getElementById('reportModal').classList.contains('hidden');
+
+                const interactiveTags = ['INPUT', 'SELECT', 'BUTTON', 'TEXTAREA', 'A'];
+                if (!isModalOpen && !interactiveTags.includes(e.target.tagName) && !e.target.closest('button')) {
+                    focusBarcodeInput();
+                }
+            });
+        };
+
+        function normalizeCode(raw) {
+            if (raw === null || raw === undefined) return '';
+            return String(raw).trim().toUpperCase();
+        }
+
+        function focusBarcodeInput() {
+            const input = document.getElementById('barcodeInput');
+            if (input) input.focus();
+        }
+
+        function clearBarcodeInput() {
+            const input = document.getElementById('barcodeInput');
+            input.value = '';
+            input.focus();
+        }
+
+        function saveToLocalStorage() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+                const badge = document.getElementById('autoSaveBadge');
+                badge.innerHTML = '<i class="ph-fill ph-check-circle"></i> Comparação atualizada';
+                setTimeout(() => {
+                    badge.innerHTML = '<i class="ph-fill ph-check-circle"></i> Comparação automática ativa';
+                }, 1500);
+            } catch (e) {
+                console.error('Erro ao salvar no localStorage:', e);
+            }
+        }
+
+        function loadFromLocalStorage() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('stockcheck_pro_v1');
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    appState = {
+                        fileName: parsed.fileName || null,
+                        systemStock: parsed.systemStock || {},
+                        scannedItems: parsed.scannedItems || {},
+                        soundEnabled: parsed.soundEnabled !== undefined ? parsed.soundEnabled : true
+                    };
+                }
+            } catch (e) {
+                console.error('Erro ao carregar dados salvos:', e);
+            }
+        }
+
+        function toggleSound() {
+            appState.soundEnabled = !appState.soundEnabled;
+            saveToLocalStorage();
+            updateSoundIcons();
+            showToast(appState.soundEnabled ? 'Som de bip ativado' : 'Som de bip silenciado', 'info');
+        }
+
+        function updateSoundIcons() {
+            const icons = [document.getElementById('soundIconMobile'), document.getElementById('soundIconDesktop')];
+            icons.forEach(icon => {
+                if (!icon) return;
+                icon.className = appState.soundEnabled
+                    ? 'ph-bold ph-speaker-high text-lg text-emerald-400'
+                    : 'ph-bold ph-speaker-slash text-lg text-slate-400';
+            });
+        }
+
+        function playBeep(type = 'success') {
+            if (!appState.soundEnabled) return;
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                const ctx = new AudioCtx();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                if (type === 'success') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(1046.5, ctx.currentTime);
+                    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.12);
+                } else {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(520, ctx.currentTime);
+                    osc.frequency.setValueAtTime(420, ctx.currentTime + 0.11);
+                    gain.gain.setValueAtTime(0.2, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.25);
+                }
+            } catch (e) {}
+        }
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+
+            const styles = {
+                success: 'bg-emerald-900 text-white border-emerald-700',
+                warning: 'bg-amber-900 text-white border-amber-700',
+                error: 'bg-rose-900 text-white border-rose-700',
+                info: 'bg-slate-800 text-white border-slate-700'
+            };
+
+            const icons = {
+                success: 'ph-check-circle text-emerald-400',
+                warning: 'ph-warning text-amber-400',
+                error: 'ph-x-circle text-rose-400',
+                info: 'ph-info text-blue-400'
+            };
+
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-lg text-xs sm:text-sm font-medium transition-all duration-300 transform translate-y-2 opacity-0 ${styles[type] || styles.info}`;
+            toast.innerHTML = `<i class="ph-bold ${icons[type]} text-lg"></i><span>${message}</span>`;
+
+            container.appendChild(toast);
+            requestAnimationFrame(() => toast.classList.remove('translate-y-2', 'opacity-0'));
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        /* =====================================================================
+           1. IMPORTAÇÃO DA PLANILHA E COMPARAÇÃO IMEDIATA
+        ===================================================================== */
+        function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            pendingFileName = file.name;
+            const reader = new FileReader();
+
+            reader.onload = function (e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const firstSheetName = workbook.SheetNames[0];
+                    const worksheet = workbook.Sheets[firstSheetName];
+                    const rows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+                    const nonEmptyRows = rows.filter(r => r.some(cell => String(cell).trim() !== ''));
+
+                    if (nonEmptyRows.length < 2) {
+                        showToast('A planilha está vazia ou não possui dados suficientes.', 'error');
+                        return;
+                    }
+
+                    pendingHeaders = nonEmptyRows[0].map((h, idx) => String(h).trim() || `Coluna ${idx + 1}`);
+                    pendingRawRows = nonEmptyRows.slice(1);
+
+                    const detected = autoDetectColumns(pendingHeaders);
+
+                    if (detected.code !== -1 && detected.qty !== -1) {
+                        const descIndex = detected.desc !== -1 ? detected.desc : detected.code;
+                        importMappedRows(detected.code, descIndex, detected.qty);
+                    } else {
+                        openMappingModal(pendingHeaders, detected);
+                    }
+                } catch (err) {
+                    console.error(err);
+                    showToast('Erro ao ler a planilha. Verifique se o arquivo é válido.', 'error');
+                } finally {
+                    event.target.value = '';
+                }
+            };
+
+            reader.readAsArrayBuffer(file);
+        }
+
+        function autoDetectColumns(headers) {
+            const norm = headers.map(h => h.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+
+            const codeKeywords = ['codigo', 'cod', 'sku', 'ean', 'gtin', 'barras', 'barcode', 'id', 'referencia', 'ref'];
+            const descKeywords = ['descricao', 'desc', 'produto', 'nome', 'item', 'titulo', 'material', 'especificacao'];
+            const qtyKeywords = ['quantidade', 'qtd', 'qtde', 'estoque', 'saldo', 'fisico', 'sistema', 'atual', 'disponivel', 'unidades'];
+
+            const findMatch = (keywords) => norm.findIndex(h => keywords.some(k => h === k || h.includes(k)));
+
+            return {
+                code: findMatch(codeKeywords),
+                desc: findMatch(descKeywords),
+                qty: findMatch(qtyKeywords)
+            };
+        }
+
+        function openMappingModal(headers, detected) {
+            document.getElementById('mappingFileName').textContent = pendingFileName;
+
+            ['mapCodeCol', 'mapDescCol', 'mapQtyCol'].forEach(id => {
+                const el = document.getElementById(id);
+                el.innerHTML = headers.map((h, i) => `<option value="${i}">${h}</option>`).join('');
+            });
+
+            if (detected.code !== -1) document.getElementById('mapCodeCol').value = detected.code;
+            if (detected.desc !== -1) document.getElementById('mapDescCol').value = detected.desc;
+            if (detected.qty !== -1) document.getElementById('mapQtyCol').value = detected.qty;
+
+            document.getElementById('mappingModal').classList.remove('hidden');
+        }
+
+        function closeMappingModal() {
+            document.getElementById('mappingModal').classList.add('hidden');
+        }
+
+        function confirmColumnMapping() {
+            const codeIdx = parseInt(document.getElementById('mapCodeCol').value, 10);
+            const descIdx = parseInt(document.getElementById('mapDescCol').value, 10);
+            const qtyIdx = parseInt(document.getElementById('mapQtyCol').value, 10);
+
+            closeMappingModal();
+            importMappedRows(codeIdx, descIdx, qtyIdx);
+        }
+
+        function importMappedRows(codeIdx, descIdx, qtyIdx) {
+            const newSystemStock = {};
+            let importedCount = 0;
+
+            pendingRawRows.forEach(row => {
+                const code = normalizeCode(row[codeIdx]);
+                if (!code) return;
+
+                const rawDesc = row[descIdx] !== undefined ? String(row[descIdx]).trim() : '';
+                const description = rawDesc || `Produto ${code}`;
+
+                let rawQty = row[qtyIdx];
+                if (typeof rawQty === 'string') {
+                    rawQty = rawQty.replace(',', '.').replace(/[^0-9.-]/g, '');
+                }
+                const qty = Math.round(Number(rawQty) || 0);
+
+                if (newSystemStock[code]) {
+                    newSystemStock[code].systemQty += qty;
+                } else {
+                    newSystemStock[code] = {
+                        code: code,
+                        description: description,
+                        systemQty: qty
+                    };
+                    importedCount++;
+                }
+            });
+
+            if (importedCount === 0) {
+                showToast('Nenhum produto válido encontrado nas colunas selecionadas.', 'error');
+                return;
+            }
+
+            appState.fileName = pendingFileName;
+            appState.systemStock = newSystemStock;
+
+            Object.keys(appState.scannedItems).forEach(code => {
+                if (appState.systemStock[code]) {
+                    appState.scannedItems[code].description = appState.systemStock[code].description;
+                }
+            });
+
+            saveToLocalStorage();
+            setMainTab('sheet_comparison');
+            updateUI();
+            focusBarcodeInput();
+            showToast(`Planilha comparada! ${importedCount} produtos carregados do sistema.`, 'success');
+        }
+
+        function downloadSampleSpreadsheet() {
+            const sampleData = [
+                { 'Codigo': '7891000100103', 'Descricao': 'Armação Acetato Tartaruga', 'Quantidade_Estoque': 5 },
+                { 'Codigo': '7891000200201', 'Descricao': 'Lente Multifocal Varilux XR', 'Quantidade_Estoque': 12 },
+                { 'Codigo': '7891000300309', 'Descricao': 'Óculos Solar Polarizado Preto', 'Quantidade_Estoque': 8 },
+                { 'Codigo': '7891000400407', 'Descricao': 'Estojo Rígido Microfibra', 'Quantidade_Estoque': 4 },
+                { 'Codigo': '7891000500505', 'Descricao': 'Spray Limpa Lentes 60ml', 'Quantidade_Estoque': 6 },
+                { 'Codigo': 'SKU-1001', 'Descricao': 'Armação Metal Dourado', 'Quantidade_Estoque': 10 }
+            ];
+
+            const ws = XLSX.utils.json_to_sheet(sampleData);
+            ws['!cols'] = [{ wch: 18 }, { wch: 38 }, { wch: 20 }];
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Estoque_Sistema');
+            XLSX.writeFile(wb, 'modelo_planilha_estoque.xlsx');
+
+            showToast('Planilha exemplo baixada! Clique em "Importar Planilha de Estoque".', 'info');
+        }
+
+        /* =====================================================================
+           2. BIPAGEM / REGISTRO DE PRODUTO
+        ===================================================================== */
+        function handleScanSubmit(event) {
+            event.preventDefault();
+            const input = document.getElementById('barcodeInput');
+            const qtyInput = document.getElementById('scanQtyInput');
+
+            const code = normalizeCode(input.value);
+            if (!code) {
+                focusBarcodeInput();
+                return;
+            }
+
+            const addQty = Math.max(1, parseInt(qtyInput.value, 10) || 1);
+            registerProductScan(code, addQty);
+
+            input.value = '';
+            qtyInput.value = '1';
+            focusBarcodeInput();
+        }
+
+        function registerProductScan(code, addQty) {
+            const systemProduct = appState.systemStock[code];
+            const existingScan = appState.scannedItems[code];
+
+            const newCountedQty = (existingScan ? existingScan.countedQty : 0) + addQty;
+            const description = systemProduct
+                ? systemProduct.description
+                : (existingScan ? existingScan.description : 'Produto não cadastrado na planilha');
+
+            appState.scannedItems[code] = {
+                code: code,
+                description: description,
+                countedQty: newCountedQty,
+                lastUpdated: Date.now()
+            };
+
+            const sysQty = systemProduct ? systemProduct.systemQty : 0;
+            const isRegistered = Boolean(systemProduct);
+
+            if (!isRegistered || newCountedQty > sysQty) {
+                playBeep('warning');
+            } else {
+                playBeep('success');
+            }
+
+            renderLastScanBanner(code, description, sysQty, newCountedQty, isRegistered, addQty);
+
+            const scannerCard = document.getElementById('scannerCard');
+            scannerCard.classList.remove('scan-pulse');
+            void scannerCard.offsetWidth;
+            scannerCard.classList.add('scan-pulse');
+
+            saveToLocalStorage();
+            updateUI();
+        }
+
+        function renderLastScanBanner(code, description, sysQty, countedQty, isRegistered, addedQty) {
+            const banner = document.getElementById('lastScanFeedback');
+            banner.classList.remove('hidden', 'bg-emerald-50', 'border-emerald-300', 'bg-amber-50', 'border-amber-300', 'bg-rose-50', 'border-rose-300', 'bg-blue-50', 'border-blue-300');
+
+            const diff = countedQty - sysQty;
+            let badgeHtml = '';
+            let boxStyle = '';
+
+            if (!isRegistered) {
+                boxStyle = 'bg-rose-50 border-rose-300 text-rose-900';
+                badgeHtml = `<span class="px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-600 text-white">NÃO CADASTRADO (EXTRA)</span>`;
+            } else if (diff === 0) {
+                boxStyle = 'bg-emerald-50 border-emerald-300 text-emerald-900';
+                badgeHtml = `<span class="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-600 text-white">CONFERIDO 100% (OK)</span>`;
+            } else if (diff < 0) {
+                boxStyle = 'bg-amber-50 border-amber-300 text-amber-900';
+                badgeHtml = `<span class="px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-600 text-white">DIFERENÇA ${diff} (FALTA BIPAR ${Math.abs(diff)})</span>`;
+            } else {
+                boxStyle = 'bg-blue-50 border-blue-300 text-blue-900';
+                badgeHtml = `<span class="px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-600 text-white">SOBRA (+${diff} A MAIS)</span>`;
+            }
+
+            banner.classList.add(...boxStyle.split(' '));
+            banner.innerHTML = `
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div class="flex items-start sm:items-center gap-3">
+                        <div class="px-2.5 py-1 rounded-lg bg-white/80 border border-black/10 font-mono text-xs sm:text-sm font-bold shrink-0">
+                            +${addedQty} un.
+                        </div>
+                        <div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-mono font-bold text-sm">${escapeHtml(code)}</span>
+                                <span class="text-slate-400">&bull;</span>
+                                <span class="font-bold text-sm sm:text-base">${escapeHtml(description)}</span>
+                            </div>
+                            <p class="text-xs opacity-80 mt-0.5">
+                                Planilha: <strong>${isRegistered ? sysQty : 'N/A'}</strong> &nbsp;|&nbsp;
+                                Registrado/Bipado: <strong>${countedQty}</strong> &nbsp;|&nbsp;
+                                Diferença: <strong>${isRegistered ? (diff > 0 ? `+${diff}` : diff) : `+${countedQty}`}</strong>
+                            </p>
+                        </div>
+                    </div>
+                    <div class="shrink-0 self-start sm:self-center">
+                        ${badgeHtml}
+                    </div>
+                </div>
+            `;
+        }
+
+        function adjustScannedQty(code, delta) {
+            const item = appState.scannedItems[code];
+            if (!item) return;
+
+            const updated = item.countedQty + delta;
+            if (updated <= 0) {
+                delete appState.scannedItems[code];
+                showToast(`Registro ${code} zerado/removido da bipagem.`, 'info');
+            } else {
+                item.countedQty = updated;
+                item.lastUpdated = Date.now();
+            }
+
+            saveToLocalStorage();
+            updateUI();
+        }
+
+        function setExactScannedQty(code, rawValue) {
+            const val = parseInt(rawValue, 10);
+            const sys = appState.systemStock[code];
+
+            if (!appState.scannedItems[code]) {
+                if (!isNaN(val) && val > 0) {
+                    appState.scannedItems[code] = {
+                        code: code,
+                        description: sys ? sys.description : `Produto ${code}`,
+                        countedQty: val,
+                        lastUpdated: Date.now()
+                    };
+                }
+            } else if (isNaN(val) || val <= 0) {
+                delete appState.scannedItems[code];
+            } else {
+                appState.scannedItems[code].countedQty = val;
+                appState.scannedItems[code].lastUpdated = Date.now();
+            }
+
+            saveToLocalStorage();
+            updateUI();
+        }
+
+        function removeScannedItem(code) {
+            delete appState.scannedItems[code];
+            saveToLocalStorage();
+            updateUI();
+            showToast(`Registro ${code} removido da bipagem.`, 'info');
+        }
+
+        /* =====================================================================
+           3. NOVA CONTAGEM
+        ===================================================================== */
+        function openNewCountModal() {
+            document.getElementById('newCountModal').classList.remove('hidden');
+        }
+
+        function closeNewCountModal() {
+            document.getElementById('newCountModal').classList.add('hidden');
+            focusBarcodeInput();
+        }
+
+        function executeNewCount() {
+            const option = document.querySelector('input[name="resetOption"]:checked').value;
+
+            appState.scannedItems = {};
+            if (option === 'clear_all') {
+                appState.fileName = null;
+                appState.systemStock = {};
+            }
+
+            document.getElementById('lastScanFeedback').classList.add('hidden');
+            saveToLocalStorage();
+            updateUI();
+            closeNewCountModal();
+
+            showToast(
+                option === 'clear_all'
+                    ? 'Sistema zerado para novo inventário.'
+                    : 'Bipagem zerada! Planilha mantida para nova conferência.',
+                'success'
+            );
+        }
+
+        /* =====================================================================
+           4. CÁLCULO DE COMPARAÇÃO, ABAS E TABELA PRINCIPAL
+        ===================================================================== */
+        function buildAllComparisonRows() {
+            const allCodes = new Set([
+                ...Object.keys(appState.systemStock),
+                ...Object.keys(appState.scannedItems)
+            ]);
+
+            const rows = [];
+            allCodes.forEach(code => {
+                const sys = appState.systemStock[code];
+                const scan = appState.scannedItems[code];
+
+                const inSheet = Boolean(sys);
+                const inScanned = Boolean(scan) && scan.countedQty > 0;
+                const sysQty = inSheet ? sys.systemQty : 0;
+                const cntQty = scan ? scan.countedQty : 0;
+                const diff = cntQty - sysQty;
+                const description = inSheet ? sys.description : (scan ? scan.description : 'Produto não cadastrado');
+
+                // Faltando bipar: está na planilha com saldo > 0 e ainda não foi bipado (cntQty === 0) ou foi bipado parcialmente (< sysQty)
+                const missingToScan = inSheet && cntQty < sysQty;
+                const notScannedAtAll = inSheet && cntQty === 0;
+
+                // Ficou negativo: diferença < 0 em relação ao que consta na planilha
+                const isNegative = inSheet && diff < 0;
+
+                // Sobra / não cadastrado
+                const isSurplus = (!inSheet && cntQty > 0) || (inSheet && diff > 0);
+
+                // Conferido OK
+                const isOk = inSheet && diff === 0;
+
+                let statusType = 'ok';
+                let statusLabel = 'Conferido OK';
+
+                if (!inSheet) {
+                    statusType = 'unregistered';
+                    statusLabel = 'Não Consta na Planilha';
+                } else if (diff < 0) {
+                    statusType = 'negative';
+                    statusLabel = cntQty === 0 ? 'Falta Bipar (Negativo)' : 'Negativo / Parcial';
+                } else if (diff > 0) {
+                    statusType = 'surplus';
+                    statusLabel = 'Sobra (A Mais)';
+                }
+
+                rows.push({
+                    code,
+                    description,
+                    inSheet,
+                    inScanned,
+                    sysQty,
+                    cntQty,
+                    diff,
+                    missingToScan,
+                    notScannedAtAll,
+                    isNegative,
+                    isSurplus,
+                    isOk,
+                    statusType,
+                    statusLabel,
+                    lastUpdated: scan ? scan.lastUpdated : 0
+                });
+            });
+
+            return rows;
+        }
+
+        function setMainTab(tab) {
+            currentMainTab = tab;
+            const tabs = ['sheet_comparison', 'missing_scan', 'negative', 'scanned'];
+            tabs.forEach(t => {
+                const btn = document.getElementById(`mainTab-${t}`);
+                if (!btn) return;
+                if (t === tab) {
+                    btn.classList.add('ring-2', 'ring-offset-1', 'ring-slate-900');
+                } else {
+                    btn.classList.remove('ring-2', 'ring-offset-1', 'ring-slate-900');
+                }
+            });
+            renderMainTabTable();
+        }
+
+        function updateUI() {
+            updateSoundIcons();
+            updateSpreadsheetBanner();
+
+            const allRows = buildAllComparisonRows();
+            const sheetRows = allRows.filter(r => r.inSheet);
+            const missingScanRows = allRows.filter(r => r.missingToScan);
+            const negativeRows = allRows.filter(r => r.isNegative);
+            const scannedRows = allRows.filter(r => r.inScanned);
+
+            const totalSystemUnits = sheetRows.reduce((acc, r) => acc + r.sysQty, 0);
+            const totalCountedUnits = scannedRows.reduce((acc, r) => acc + r.cntQty, 0);
+            const missingToScanUnits = missingScanRows.reduce((acc, r) => acc + Math.max(0, r.sysQty - r.cntQty), 0);
+            const negativeUnits = negativeRows.reduce((acc, r) => acc + Math.abs(r.diff), 0);
+
+            document.getElementById('kpiSystemSkus').textContent = sheetRows.length;
+            document.getElementById('kpiSystemUnits').textContent = totalSystemUnits;
+            document.getElementById('kpiCountedUnits').textContent = totalCountedUnits;
+            document.getElementById('kpiCountedSkus').textContent = scannedRows.length;
+            document.getElementById('kpiMissingToScanSkus').textContent = missingScanRows.length;
+            document.getElementById('kpiMissingToScanUnits').textContent = missingToScanUnits;
+            document.getElementById('kpiNegativeSkus').textContent = negativeRows.length;
+            document.getElementById('kpiNegativeUnits').textContent = negativeUnits;
+
+            document.getElementById('mainCount-sheet_comparison').textContent = sheetRows.length;
+            document.getElementById('mainCount-missing_scan').textContent = missingScanRows.length;
+            document.getElementById('mainCount-negative').textContent = negativeRows.length;
+            document.getElementById('mainCount-scanned').textContent = scannedRows.length;
+
+            renderMainTabTable(allRows);
+        }
+
+        function updateSpreadsheetBanner() {
+            const el = document.getElementById('spreadsheetStatus');
+            const skus = Object.keys(appState.systemStock);
+
+            if (skus.length === 0) {
+                el.innerHTML = `
+                    <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-100 text-amber-700 shrink-0">
+                        <i class="ph-bold ph-warning"></i>
+                    </span>
+                    <span>Nenhuma planilha base importada. <strong>Importe um arquivo (.xlsx, .xls, .csv)</strong> ou baixe a <em>Planilha Exemplo</em>.</span>
+                `;
+            } else {
+                const totalUnits = skus.reduce((acc, k) => acc + appState.systemStock[k].systemQty, 0);
+                el.innerHTML = `
+                    <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-emerald-100 text-emerald-700 shrink-0">
+                        <i class="ph-bold ph-file-xls"></i>
+                    </span>
+                    <span>Planilha ativa: <strong class="text-slate-900">${escapeHtml(appState.fileName || 'Planilha Importada')}</strong> &bull; <strong class="text-blue-700">${skus.length} SKUs</strong> (${totalUnits} un. na planilha)</span>
+                `;
+            }
+        }
+
+        function renderMainTabTable(precomputedRows = null) {
+            const tbody = document.getElementById('scannedTableBody');
+            const emptyState = document.getElementById('emptyScannedState');
+            const emptyTitle = document.getElementById('emptyStateTitle');
+            const emptyDesc = document.getElementById('emptyStateDesc');
+            const searchTerm = document.getElementById('searchScannedInput').value.toLowerCase().trim();
+
+            const allRows = precomputedRows || buildAllComparisonRows();
+
+            let tabRows = [];
+            if (currentMainTab === 'sheet_comparison') {
+                tabRows = allRows.filter(r => r.inSheet);
+                emptyTitle.textContent = 'Nenhuma planilha importada';
+                emptyDesc.textContent = 'Importe uma planilha de estoque para comparar todos os itens cadastrados no sistema.';
+            } else if (currentMainTab === 'missing_scan') {
+                tabRows = allRows.filter(r => r.missingToScan);
+                emptyTitle.textContent = 'Nenhum item faltando bipar';
+                emptyDesc.textContent = 'Todos os itens da planilha já atingiram ou ultrapassaram a quantidade esperada.';
+            } else if (currentMainTab === 'negative') {
+                tabRows = allRows.filter(r => r.isNegative);
+                emptyTitle.textContent = 'Nenhum item com saldo negativo';
+                emptyDesc.textContent = 'Não há divergências negativas entre o registrado e o estoque da planilha.';
+            } else {
+                tabRows = allRows.filter(r => r.inScanned).sort((a, b) => b.lastUpdated - a.lastUpdated);
+                emptyTitle.textContent = 'Nenhum produto bipado ainda';
+                emptyDesc.textContent = 'Bipe ou digite um código no terminal acima para registrar o produto.';
+            }
+
+            const filtered = tabRows.filter(item => {
+                if (!searchTerm) return true;
+                return item.code.toLowerCase().includes(searchTerm) ||
+                       item.description.toLowerCase().includes(searchTerm);
+            });
+
+            if (tabRows.length === 0) {
+                tbody.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="7" class="py-8 text-center text-slate-500 text-sm">
+                            Nenhum item corresponde à busca "${escapeHtml(searchTerm)}".
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(item => {
+                let statusBadge = '';
+                let diffHtml = '';
+
+                if (!item.inSheet) {
+                    statusBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-purple-100 text-purple-700"><i class="ph-bold ph-question"></i> Sem Cadastro</span>`;
+                    diffHtml = `<span class="font-mono font-bold text-purple-600">+${item.cntQty}</span>`;
+                } else if (item.diff < 0) {
+                    statusBadge = item.cntQty === 0
+                        ? `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-700"><i class="ph-bold ph-prohibit"></i> Falta Bipar</span>`
+                        : `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800"><i class="ph-bold ph-trend-down"></i> Negativo</span>`;
+                    diffHtml = `<span class="font-mono font-extrabold text-rose-600">${item.diff}</span>`;
+                } else if (item.diff > 0) {
+                    statusBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-700"><i class="ph-bold ph-arrow-up"></i> Sobra (+${item.diff})</span>`;
+                    diffHtml = `<span class="font-mono font-bold text-blue-600">+${item.diff}</span>`;
+                } else {
+                    statusBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700"><i class="ph-bold ph-check"></i> Conferido OK</span>`;
+                    diffHtml = `<span class="font-mono font-bold text-emerald-600">0</span>`;
+                }
+
+                const deleteBtn = item.inScanned
+                    ? `<button onclick="removeScannedItem('${escapeAttr(item.code)}')" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer" title="Limpar bipagem do item"><i class="ph-bold ph-trash text-base"></i></button>`
+                    : `<span class="text-xs text-slate-300">—</span>`;
+
+                return `
+                    <tr class="hover:bg-slate-50/80 transition">
+                        <td class="py-3 px-4 font-mono font-bold text-slate-800 text-xs sm:text-sm">${escapeHtml(item.code)}</td>
+                        <td class="py-3 px-4 text-slate-700 font-medium">${escapeHtml(item.description)}</td>
+                        <td class="py-3 px-4 text-center font-mono font-semibold text-slate-700">
+                            ${item.inSheet ? item.sysQty : '<span class="text-xs text-slate-400">—</span>'}
+                        </td>
+                        <td class="py-3 px-4">
+                            <div class="flex items-center justify-center gap-1">
+                                <button onclick="adjustScannedQty('${escapeAttr(item.code)}', -1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition cursor-pointer" title="Diminuir 1">-</button>
+                                <input type="number" min="0" value="${item.cntQty}" onchange="setExactScannedQty('${escapeAttr(item.code)}', this.value)" class="w-14 text-center font-mono font-bold text-sm bg-white border border-slate-300 rounded-lg py-1 text-slate-900 focus:outline-none focus:border-blue-500">
+                                <button onclick="adjustScannedQty('${escapeAttr(item.code)}', 1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition cursor-pointer" title="Adicionar 1">+</button>
+                            </div>
+                        </td>
+                        <td class="py-3 px-4 text-center">${diffHtml}</td>
+                        <td class="py-3 px-4">${statusBadge}</td>
+                        <td class="py-3 px-4 text-right">${deleteBtn}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        /* =====================================================================
+           5. RELATÓRIO COMPLETO E EXPORTAÇÃO EXCEL
+        ===================================================================== */
+        function generateReport() {
+            const baseRows = buildAllComparisonRows();
+            if (baseRows.length === 0) {
+                showToast('Importe uma planilha ou registre um produto antes de gerar o relatório.', 'warning');
+                return;
+            }
+
+            const reportItems = baseRows.map(r => {
+                let category = 'ok';
+                let statusLabel = 'Conferido OK';
+
+                if (!r.inSheet) {
+                    category = 'surplus';
+                    statusLabel = 'Sobra / Não Consta na Planilha';
+                } else if (r.diff < 0) {
+                    category = 'negative';
+                    statusLabel = r.cntQty === 0 ? 'Falta Bipar (Negativo)' : 'Ficou Negativo';
+                } else if (r.diff > 0) {
+                    category = 'surplus';
+                    statusLabel = 'Sobra (A Mais)';
+                }
+
+                return {
+                    ...r,
+                    category,
+                    statusLabel
+                };
+            });
+
+            reportItems.sort((a, b) => {
+                const order = { negative: 1, surplus: 2, ok: 3 };
+                if (order[a.category] !== order[b.category]) return order[a.category] - order[b.category];
+                return Math.abs(b.diff) - Math.abs(a.diff);
+            });
+
+            currentReportData = reportItems;
+
+            const sheetItems = reportItems.filter(i => i.inSheet);
+            const missingScanItems = reportItems.filter(i => i.missingToScan);
+            const negativeItems = reportItems.filter(i => i.isNegative);
+            const surplusItems = reportItems.filter(i => i.category === 'surplus');
+            const okItems = reportItems.filter(i => i.category === 'ok');
+
+            const totalSystemUnits = sheetItems.reduce((acc, i) => acc + i.sysQty, 0);
+            const totalCountedUnits = reportItems.reduce((acc, i) => acc + i.cntQty, 0);
+            const missingScanUnits = missingScanItems.reduce((acc, i) => acc + Math.max(0, i.sysQty - i.cntQty), 0);
+            const negativeUnits = negativeItems.reduce((acc, i) => acc + Math.abs(i.diff), 0);
+            const surplusUnits = surplusItems.reduce((acc, i) => acc + Math.max(0, i.diff !== 0 ? Math.abs(i.diff) : i.cntQty), 0);
+
+            const denom = Math.max(totalSystemUnits, totalCountedUnits, 1);
+            const accuracy = Math.max(0, ((denom - (negativeUnits + surplusUnits)) / denom) * 100);
+
+            document.getElementById('repTotalSystem').textContent = totalSystemUnits;
+            document.getElementById('repTotalCounted').textContent = totalCountedUnits;
+            document.getElementById('repMissingToScanSkus').textContent = missingScanItems.length;
+            document.getElementById('repMissingToScanUnits').textContent = missingScanUnits;
+            document.getElementById('repNegativeSkus').textContent = negativeItems.length;
+            document.getElementById('repTotalShortageUnits').textContent = `-${negativeUnits}`;
+            document.getElementById('repOkSkus').textContent = okItems.length;
+            document.getElementById('repAccuracy').textContent = `${accuracy.toFixed(1)}%`;
+
+            document.getElementById('count-sheet_list').textContent = sheetItems.length;
+            document.getElementById('count-missing_scan').textContent = missingScanItems.length;
+            document.getElementById('count-negative').textContent = negativeItems.length;
+            document.getElementById('count-surplus').textContent = surplusItems.length;
+            document.getElementById('count-ok').textContent = okItems.length;
+            document.getElementById('count-all').textContent = reportItems.length;
+
+            const now = new Date();
+            document.getElementById('reportTimestamp').textContent = `Gerado em ${now.toLocaleDateString('pt-BR')} às ${now.toLocaleTimeString('pt-BR')}`;
+            document.getElementById('reportSourceFile').textContent = `Planilha Base: ${appState.fileName || 'Sem planilha importada (Apenas bipagem avulsa)'}`;
+
+            setReportTab(missingScanItems.length > 0 ? 'missing_scan' : 'sheet_list');
+            document.getElementById('reportModal').classList.remove('hidden');
+        }
+
+        function closeReportModal() {
+            document.getElementById('reportModal').classList.add('hidden');
+            focusBarcodeInput();
+        }
+
+        function setReportTab(tab) {
+            currentReportTab = tab;
+            const tabs = ['sheet_list', 'missing_scan', 'negative', 'surplus', 'ok', 'all'];
+            tabs.forEach(t => {
+                const btn = document.getElementById(`tab-${t}`);
+                if (!btn) return;
+                if (t === tab) {
+                    btn.classList.add('ring-2', 'ring-offset-1', 'ring-slate-900', 'scale-[1.02]');
+                } else {
+                    btn.classList.remove('ring-2', 'ring-offset-1', 'ring-slate-900', 'scale-[1.02]');
+                }
+            });
+            renderReportTable();
+        }
+
+        function renderReportTable() {
+            const tbody = document.getElementById('reportTableBody');
+            const query = document.getElementById('reportSearchInput').value.toLowerCase().trim();
+
+            const filtered = currentReportData.filter(item => {
+                const matchesQuery = !query ||
+                    item.code.toLowerCase().includes(query) ||
+                    item.description.toLowerCase().includes(query);
+                if (!matchesQuery) return false;
+
+                if (currentReportTab === 'sheet_list') return item.inSheet;
+                if (currentReportTab === 'missing_scan') return item.missingToScan;
+                if (currentReportTab === 'negative') return item.isNegative;
+                if (currentReportTab === 'surplus') return item.category === 'surplus';
+                if (currentReportTab === 'ok') return item.category === 'ok';
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="6" class="py-10 text-center text-slate-500">
+                            Nenhum item encontrado nesta categoria do relatório.
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(item => {
+                let rowBg = '';
+                let badgeHtml = '';
+                let diffHtml = '';
+
+                if (item.category === 'negative') {
+                    rowBg = 'bg-rose-50/40';
+                    badgeHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-700">${item.statusLabel}</span>`;
+                    diffHtml = `<span class="font-mono font-extrabold text-rose-600">${item.diff}</span>`;
+                } else if (item.category === 'surplus') {
+                    rowBg = 'bg-amber-50/40';
+                    const badgeColor = !item.inSheet ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700';
+                    const diffVal = item.inSheet ? `+${item.diff}` : `+${item.cntQty}`;
+                    badgeHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${badgeColor}">${item.statusLabel}</span>`;
+                    diffHtml = `<span class="font-mono font-extrabold text-amber-700">${diffVal}</span>`;
+                } else {
+                    badgeHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700">Conferido OK</span>`;
+                    diffHtml = `<span class="font-mono font-bold text-emerald-600">0</span>`;
+                }
+
+                return `
+                    <tr class="${rowBg} hover:bg-slate-50">
+                        <td class="py-2.5 px-4 font-mono font-bold text-slate-800">${escapeHtml(item.code)}</td>
+                        <td class="py-2.5 px-4 text-slate-700 font-medium">${escapeHtml(item.description)}</td>
+                        <td class="py-2.5 px-4 text-center font-mono text-slate-700">${item.inSheet ? item.sysQty : '—'}</td>
+                        <td class="py-2.5 px-4 text-center font-mono font-bold text-slate-900">${item.cntQty}</td>
+                        <td class="py-2.5 px-4 text-center">${diffHtml}</td>
+                        <td class="py-2.5 px-4">${badgeHtml}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function exportReportToExcel() {
+            if (currentReportData.length === 0) return;
+
+            const wb = XLSX.utils.book_new();
+
+            const formatRows = (list) => list.map(i => ({
+                'Codigo / SKU': i.code,
+                'Descricao do Produto': i.description,
+                'Qtd Planilha (Sistema)': i.inSheet ? i.sysQty : 0,
+                'Qtd Registrada / Bipado': i.cntQty,
+                'Diferenca': i.inSheet ? i.diff : i.cntQty,
+                'Falta Bipar (Un)': i.inSheet && i.cntQty < i.sysQty ? (i.sysQty - i.cntQty) : 0,
+                'Situacao': i.statusLabel
+            }));
+
+            const addSheet = (rows, name) => {
+                const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Aviso': 'Sem itens nesta categoria' }]);
+                ws['!cols'] = [{ wch: 18 }, { wch: 40 }, { wch: 20 }, { wch: 22 }, { wch: 14 }, { wch: 18 }, { wch: 28 }];
+                XLSX.utils.book_append_sheet(wb, ws, name);
+            };
+
+            const sheetList = currentReportData.filter(i => i.inSheet);
+            const missingScan = currentReportData.filter(i => i.missingToScan);
+            const negatives = currentReportData.filter(i => i.isNegative);
+            const surpluses = currentReportData.filter(i => i.category === 'surplus');
+
+            addSheet(formatRows(sheetList), 'Na_Planilha_Sistema');
+            addSheet(formatRows(missingScan), 'Faltando_Bipar');
+            addSheet(formatRows(negatives), 'Ficou_Negativo');
+            addSheet(formatRows(surpluses), 'Sobras_E_Extras');
+            addSheet(formatRows(currentReportData), 'Relatorio_Geral');
+
+            const dateStr = new Date().toISOString().slice(0, 10);
+            XLSX.writeFile(wb, `Relatorio_Conferencia_Estoque_${dateStr}.xlsx`);
+            showToast('Relatório Excel exportado com todas as abas!', 'success');
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function escapeAttr(str) {
+            return String(str).replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        }
+    </script>
+</body>
+</html>
