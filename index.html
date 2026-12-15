@@ -1,0 +1,1348 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Estoque Pro — Controle e Auditoria de Inventário</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS (XLSX / CSV Import & Export) -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .font-mono-code {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    @keyframes pulse-highlight {
+      0% { background-color: #dbeafe; }
+      100% { background-color: transparent; }
+    }
+    .row-flash {
+      animation: pulse-highlight 1.1s ease-out;
+    }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    /* Print styles for Report */
+    @media print {
+      body * {
+        visibility: hidden;
+      }
+      #reportModal, #reportModal * {
+        visibility: visible;
+      }
+      #reportModal {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        background: white !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        box-shadow: none !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Navbar -->
+  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <!-- Brand -->
+      <div class="flex items-center gap-3">
+        <div class="bg-indigo-600 p-2 rounded-lg shadow-inner">
+          <i data-lucide="boxes" class="w-6 h-6 text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight leading-none flex items-center gap-2">
+            Estoque Pro
+            <span class="text-[10px] uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-full font-semibold">Auditoria</span>
+          </h1>
+          <p class="text-xs text-slate-400 mt-0.5 hidden sm:block">Conferência Inteligente de Estoque &amp; Inventário</p>
+        </div>
+      </div>
+
+      <!-- Primary Action Buttons -->
+      <div class="flex items-center gap-2 sm:gap-3 flex-wrap justify-end">
+        <!-- Import Spreadsheet -->
+        <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" class="hidden" />
+        <button onclick="document.getElementById('fileInput').click()" class="inline-flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 text-xs sm:text-sm font-medium px-3 py-2 rounded-lg transition cursor-pointer">
+          <i data-lucide="upload-cloud" class="w-4 h-4 text-sky-400"></i>
+          <span>Importar Planilha</span>
+        </button>
+
+        <!-- Nova Contagem -->
+        <button onclick="openNewCountModal()" class="inline-flex items-center gap-2 bg-amber-600 hover:bg-amber-500 text-white text-xs sm:text-sm font-semibold px-3 py-2 rounded-lg shadow-sm transition cursor-pointer">
+          <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+          <span>Nova contagem</span>
+        </button>
+
+        <!-- Gerar Relatório -->
+        <button onclick="generateReport()" class="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-lg shadow-sm transition cursor-pointer">
+          <i data-lucide="file-bar-chart-2" class="w-4 h-4"></i>
+          <span>Gerar relatório</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Status Banner when no spreadsheet is loaded -->
+    <div id="emptyStockBanner" class="bg-gradient-to-r from-indigo-50 via-sky-50 to-white border border-indigo-200 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
+      <div class="flex items-start gap-3.5">
+        <div class="bg-indigo-100 text-indigo-600 p-2.5 rounded-lg shrink-0 mt-0.5">
+          <i data-lucide="file-spreadsheet" class="w-6 h-6"></i>
+        </div>
+        <div>
+          <h2 class="text-sm sm:text-base font-bold text-slate-800">Nenhuma planilha de estoque importada</h2>
+          <p class="text-xs sm:text-sm text-slate-600 mt-0.5">
+            Importe uma planilha (<code class="bg-white px-1.5 py-0.5 rounded border text-indigo-700 font-mono-code">.xlsx</code>, <code class="bg-white px-1.5 py-0.5 rounded border text-indigo-700 font-mono-code">.xls</code> ou <code class="bg-white px-1.5 py-0.5 rounded border text-indigo-700 font-mono-code">.csv</code>) contendo <strong>Código</strong>, <strong>Produto/Descrição</strong> e <strong>Quantidade</strong> para comparar automaticamente.
+          </p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+        <button onclick="document.getElementById('fileInput').click()" class="text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-lg shadow-sm transition cursor-pointer">
+          Selecionar Arquivo
+        </button>
+      </div>
+    </div>
+
+    <!-- Loaded File Info Pill (Hidden until file loaded) -->
+    <div id="loadedStockBanner" class="hidden bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+      <div class="flex items-center gap-3">
+        <span class="flex h-2.5 w-2.5 relative">
+          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+          <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+        </span>
+        <div class="text-xs sm:text-sm">
+          <span class="text-slate-500">Planilha base ativa:</span>
+          <strong id="loadedFileName" class="text-slate-800 font-semibold ml-1">estoque.xlsx</strong>
+          <span id="loadedFileMeta" class="text-slate-400 ml-2">(0 SKUs cadastrados)</span>
+        </div>
+      </div>
+      <div class="flex items-center gap-3">
+        <button onclick="toggleSound()" id="soundToggleBtn" class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-md transition cursor-pointer" title="Ativar/Desativar bip sonoro">
+          <i data-lucide="volume-2" id="soundIcon" class="w-3.5 h-3.5 text-indigo-600"></i>
+          <span id="soundLabel">Som: Ativo</span>
+        </button>
+        <button onclick="document.getElementById('fileInput').click()" class="text-xs font-medium text-indigo-600 hover:text-indigo-800 hover:underline cursor-pointer">
+          Trocar planilha
+        </button>
+      </div>
+    </div>
+
+    <!-- Barcode Scanner / Product Code Input Bar -->
+    <section class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-sm">
+      <div class="flex flex-col md:flex-row gap-4 items-stretch md:items-end">
+        <!-- Code Input -->
+        <div class="flex-1">
+          <label for="barcodeInput" class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5 flex items-center justify-between">
+            <span>Código do Produto / Leitor de Código de Barras</span>
+            <span class="text-[11px] font-normal normal-case text-slate-400">Dica: digite <code class="bg-slate-100 px-1 rounded text-slate-600">5*789123</code> para lançar 5 unidades</span>
+          </label>
+          <div class="relative flex items-center">
+            <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+              <i data-lucide="scan-barcode" class="w-5 h-5 text-indigo-600"></i>
+            </div>
+            <input
+              type="text"
+              id="barcodeInput"
+              autocomplete="off"
+              autofocus
+              placeholder="Bipe ou digite o código do produto e pressione Enter..."
+              class="w-full pl-11 pr-4 py-3.5 bg-slate-50 border-2 border-slate-300 focus:border-indigo-600 focus:bg-white rounded-xl text-base sm:text-lg font-mono-code font-semibold text-slate-900 placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 outline-none transition shadow-inner"
+            />
+          </div>
+        </div>
+
+        <!-- Quantity Multiplier -->
+        <div class="w-full md:w-32">
+          <label for="qtyInput" class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+            Qtd. por Bip
+          </label>
+          <input
+            type="number"
+            id="qtyInput"
+            value="1"
+            min="1"
+            max="99999"
+            class="w-full px-3.5 py-3.5 bg-slate-50 border-2 border-slate-300 focus:border-indigo-600 focus:bg-white rounded-xl text-base sm:text-lg font-mono-code font-bold text-center text-slate-900 outline-none transition"
+          />
+        </div>
+
+        <!-- Register Button -->
+        <button
+          onclick="handleRegisterScan()"
+          class="bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-bold px-6 py-3.5 rounded-xl shadow-md shadow-indigo-600/20 flex items-center justify-center gap-2 transition cursor-pointer text-base"
+        >
+          <i data-lucide="plus-circle" class="w-5 h-5"></i>
+          <span>Registrar</span>
+        </button>
+      </div>
+
+      <!-- Last Scan Live Feedback Strip -->
+      <div id="lastScanFeedback" class="mt-4 pt-3.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-sm min-h-[42px]">
+        <div class="flex items-center gap-2 text-slate-400">
+          <i data-lucide="info" class="w-4 h-4"></i>
+          <span>Aguardando leitura ou digitação do primeiro código...</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- KPI Summary Cards -->
+    <section class="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase tracking-wider">
+          <span>SKUs na Planilha</span>
+          <i data-lucide="database" class="w-4 h-4 text-slate-400"></i>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="kpiTotalSkus" class="text-2xl font-extrabold text-slate-800">0</span>
+          <span id="kpiTotalExpectedUnits" class="text-xs text-slate-400 font-medium">(0 un.)</span>
+        </div>
+      </div>
+
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="flex items-center justify-between text-indigo-600 text-xs font-semibold uppercase tracking-wider">
+          <span>Itens Bipados</span>
+          <i data-lucide="scan-line" class="w-4 h-4 text-indigo-500"></i>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="kpiTotalScannedUnits" class="text-2xl font-extrabold text-indigo-700">0</span>
+          <span id="kpiScannedSkus" class="text-xs text-slate-400 font-medium">(0 SKUs)</span>
+        </div>
+      </div>
+
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="flex items-center justify-between text-emerald-600 text-xs font-semibold uppercase tracking-wider">
+          <span>Conferidos OK</span>
+          <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-500"></i>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="kpiOkCount" class="text-2xl font-extrabold text-emerald-600">0</span>
+          <span class="text-xs text-slate-400 font-medium">exatos</span>
+        </div>
+      </div>
+
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="flex items-center justify-between text-rose-600 text-xs font-semibold uppercase tracking-wider">
+          <span>Com Falta</span>
+          <i data-lucide="trending-down" class="w-4 h-4 text-rose-500"></i>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="kpiMissingCount" class="text-2xl font-extrabold text-rose-600">0</span>
+          <span class="text-xs text-slate-400 font-medium">SKUs a menos</span>
+        </div>
+      </div>
+
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm col-span-2 lg:col-span-1">
+        <div class="flex items-center justify-between text-amber-600 text-xs font-semibold uppercase tracking-wider">
+          <span>A Mais / Extras</span>
+          <i data-lucide="trending-up" class="w-4 h-4 text-amber-500"></i>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="kpiExcessCount" class="text-2xl font-extrabold text-amber-600">0</span>
+          <span class="text-xs text-slate-400 font-medium">SKUs excedentes</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Comparison Table Section -->
+    <section class="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+      <!-- Table Controls & Filter Tabs -->
+      <div class="p-4 sm:px-6 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <!-- Filter Pills -->
+        <div class="flex items-center gap-1.5 flex-wrap" id="filterTabs">
+          <button onclick="setFilter('all')" data-filter="all" class="filter-btn active px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white transition cursor-pointer">
+            Todos (<span id="countAll">0</span>)
+          </button>
+          <button onclick="setFilter('scanned')" data-filter="scanned" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition cursor-pointer">
+            Bipados (<span id="countScanned">0</span>)
+          </button>
+          <button onclick="setFilter('missing')" data-filter="missing" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 hover:bg-rose-100 transition cursor-pointer">
+            Faltando (<span id="countMissing">0</span>)
+          </button>
+          <button onclick="setFilter('excess')" data-filter="excess" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 transition cursor-pointer">
+            A Mais / Não Cad. (<span id="countExcess">0</span>)
+          </button>
+          <button onclick="setFilter('ok')" data-filter="ok" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition cursor-pointer">
+            Conferidos OK (<span id="countOk">0</span>)
+          </button>
+        </div>
+
+        <!-- Search inside table -->
+        <div class="relative w-full lg:w-72">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+          <input
+            type="text"
+            id="tableSearchInput"
+            oninput="renderTable()"
+            placeholder="Filtrar por código ou nome..."
+            class="w-full pl-9 pr-3 py-1.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-lg focus:border-indigo-500 focus:bg-white outline-none transition"
+          />
+        </div>
+      </div>
+
+      <!-- Responsive Table -->
+      <div class="overflow-x-auto max-h-[520px] overflow-y-auto">
+        <table class="w-full text-left border-collapse">
+          <thead class="bg-slate-50 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <tr>
+              <th class="py-3 px-4 sm:px-6">Código</th>
+              <th class="py-3 px-4">Produto / Descrição</th>
+              <th class="py-3 px-4 text-right">Planilha</th>
+              <th class="py-3 px-4 text-center">Contagem</th>
+              <th class="py-3 px-4 text-right">Diferença</th>
+              <th class="py-3 px-4 sm:px-6 text-center">Status</th>
+            </tr>
+          </thead>
+          <tbody id="inventoryTableBody" class="divide-y divide-slate-100 text-sm">
+            <!-- Rows injected via JS -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-400">
+    Estoque Pro &bull; Sistema de Conferência e Auditoria de Inventário &bull; Os dados são salvos automaticamente no navegador
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 1: COLUMN MAPPING (Shown if spreadsheet headers are ambiguous)  -->
+  <!-- ===================================================================== -->
+  <div id="mappingModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div class="flex items-center gap-2.5">
+          <div class="bg-indigo-100 text-indigo-600 p-2 rounded-lg">
+            <i data-lucide="columns" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="font-bold text-slate-900">Mapear Colunas da Planilha</h3>
+            <p class="text-xs text-slate-500">Confirme quais colunas correspondem aos dados</p>
+          </div>
+        </div>
+        <button onclick="closeModal('mappingModal')" class="text-slate-400 hover:text-slate-600 cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-4 text-sm">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Coluna do Código / SKU / EAN *</label>
+          <select id="mapCodeCol" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-slate-50 focus:border-indigo-600 outline-none"></select>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Coluna da Descrição / Nome do Produto</label>
+          <select id="mapNameCol" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-slate-50 focus:border-indigo-600 outline-none"></select>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Coluna da Quantidade em Estoque *</label>
+          <select id="mapQtyCol" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-slate-50 focus:border-indigo-600 outline-none"></select>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+        <button onclick="closeModal('mappingModal')" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer">Cancelar</button>
+        <button onclick="confirmColumnMapping()" class="px-4 py-2 text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg shadow-sm cursor-pointer">Importar Dados</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 2: NOVA CONTAGEM (Reset Confirmation)                           -->
+  <!-- ===================================================================== -->
+  <div id="newCountModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5">
+      <div class="flex items-start gap-3.5">
+        <div class="bg-amber-100 text-amber-600 p-2.5 rounded-xl shrink-0">
+          <i data-lucide="rotate-ccw" class="w-6 h-6"></i>
+        </div>
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Iniciar Nova Contagem</h3>
+          <p class="text-xs sm:text-sm text-slate-600 mt-1">
+            Escolha como deseja reiniciar a conferência atual:
+          </p>
+        </div>
+      </div>
+
+      <div class="space-y-2.5">
+        <button onclick="resetCountKeepStock()" class="w-full text-left p-3.5 rounded-xl border-2 border-slate-200 hover:border-indigo-600 hover:bg-indigo-50/40 transition cursor-pointer group">
+          <div class="font-bold text-sm text-slate-800 group-hover:text-indigo-700 flex items-center justify-between">
+            <span>Zerar apenas os produtos bipados</span>
+            <i data-lucide="arrow-right" class="w-4 h-4 text-slate-400 group-hover:text-indigo-600"></i>
+          </div>
+          <p class="text-xs text-slate-500 mt-0.5">Mantém a planilha de estoque importada e zera todas as quantidades lidas para recomeçar a contagem.</p>
+        </button>
+
+        <button onclick="resetEverything()" class="w-full text-left p-3.5 rounded-xl border-2 border-slate-200 hover:border-rose-600 hover:bg-rose-50/40 transition cursor-pointer group">
+          <div class="font-bold text-sm text-slate-800 group-hover:text-rose-700 flex items-center justify-between">
+            <span>Limpar tudo (Contagem + Planilha)</span>
+            <i data-lucide="trash-2" class="w-4 h-4 text-slate-400 group-hover:text-rose-600"></i>
+          </div>
+          <p class="text-xs text-slate-500 mt-0.5">Remove a planilha base e todos os registros bipados, deixando o sistema vazio.</p>
+        </button>
+      </div>
+
+      <div class="flex justify-end pt-2">
+        <button onclick="closeModal('newCountModal')" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 3: RELATÓRIO DE FALTAS E SOBRAS                                 -->
+  <!-- ===================================================================== -->
+  <div id="reportModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-6 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-5xl w-full shadow-2xl border border-slate-200 overflow-hidden my-auto flex flex-col max-h-[92vh]">
+      
+      <!-- Report Header -->
+      <div class="bg-slate-900 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-4 shrink-0">
+        <div class="flex items-center gap-3">
+          <div class="bg-emerald-500/20 border border-emerald-500/40 p-2 rounded-lg text-emerald-400">
+            <i data-lucide="clipboard-check" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <h2 class="text-lg font-bold">Relatório de Divergências de Estoque — Estoque Pro</h2>
+            <p id="reportTimestamp" class="text-xs text-slate-400">Gerado em --/--/---- às --:--</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 no-print">
+          <button onclick="exportReportExcel()" class="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-lg transition cursor-pointer">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>Baixar Excel (.xlsx)</span>
+          </button>
+          <button onclick="window.print()" class="inline-flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-white text-xs sm:text-sm font-medium px-3 py-2 rounded-lg transition cursor-pointer">
+            <i data-lucide="printer" class="w-4 h-4"></i>
+            <span>Imprimir</span>
+          </button>
+          <button onclick="closeModal('reportModal')" class="p-2 text-slate-400 hover:text-white rounded-lg cursor-pointer">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Report Body -->
+      <div class="p-6 overflow-y-auto space-y-6">
+        
+        <!-- Executive Summary Strip -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+            <div class="text-xs text-slate-500 font-semibold">Total Esperado (Planilha)</div>
+            <div id="repExpectedTotal" class="text-xl font-extrabold text-slate-800 mt-1">0 un.</div>
+          </div>
+          <div class="bg-indigo-50/60 border border-indigo-200 rounded-xl p-3.5">
+            <div class="text-xs text-indigo-700 font-semibold">Total Contado (Físico)</div>
+            <div id="repCountedTotal" class="text-xl font-extrabold text-indigo-700 mt-1">0 un.</div>
+          </div>
+          <div class="bg-rose-50 border border-rose-200 rounded-xl p-3.5">
+            <div class="text-xs text-rose-700 font-semibold">Total de Faltas</div>
+            <div id="repMissingSummary" class="text-xl font-extrabold text-rose-700 mt-1">0 SKUs (-0 un.)</div>
+          </div>
+          <div class="bg-amber-50 border border-amber-200 rounded-xl p-3.5">
+            <div class="text-xs text-amber-700 font-semibold">Total a Mais / Extras</div>
+            <div id="repExcessSummary" class="text-xl font-extrabold text-amber-700 mt-1">0 SKUs (+0 un.)</div>
+          </div>
+        </div>
+
+        <!-- SECTION A: PRODUTOS EM FALTA -->
+        <div class="border border-rose-200 rounded-xl overflow-hidden">
+          <div class="bg-rose-600 text-white px-4 py-2.5 flex items-center justify-between">
+            <div class="flex items-center gap-2 font-bold text-sm">
+              <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+              <span>1. PRODUTOS EM FALTA (Contagem menor que a planilha)</span>
+            </div>
+            <span id="repMissingBadge" class="text-xs bg-white/20 px-2.5 py-0.5 rounded-full font-semibold">0 itens</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead class="bg-rose-50 text-rose-900 text-xs uppercase font-bold border-b border-rose-200">
+                <tr>
+                  <th class="py-2.5 px-4">Código</th>
+                  <th class="py-2.5 px-4">Produto</th>
+                  <th class="py-2.5 px-4 text-right">Planilha</th>
+                  <th class="py-2.5 px-4 text-right">Contado</th>
+                  <th class="py-2.5 px-4 text-right">Falta (Qtd.)</th>
+                </tr>
+              </thead>
+              <tbody id="repMissingTableBody" class="divide-y divide-rose-100">
+                <!-- Populated by JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- SECTION B: PRODUTOS A MAIS -->
+        <div class="border border-amber-200 rounded-xl overflow-hidden">
+          <div class="bg-amber-500 text-white px-4 py-2.5 flex items-center justify-between">
+            <div class="flex items-center gap-2 font-bold text-sm">
+              <i data-lucide="plus-square" class="w-4 h-4"></i>
+              <span>2. PRODUTOS A MAIS / NÃO CADASTRADOS (Contagem maior que a planilha)</span>
+            </div>
+            <span id="repExcessBadge" class="text-xs bg-white/20 px-2.5 py-0.5 rounded-full font-semibold">0 itens</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead class="bg-amber-50 text-amber-900 text-xs uppercase font-bold border-b border-amber-200">
+                <tr>
+                  <th class="py-2.5 px-4">Código</th>
+                  <th class="py-2.5 px-4">Produto / Observação</th>
+                  <th class="py-2.5 px-4 text-right">Planilha</th>
+                  <th class="py-2.5 px-4 text-right">Contado</th>
+                  <th class="py-2.5 px-4 text-right">Excedente (Qtd.)</th>
+                </tr>
+              </thead>
+              <tbody id="repExcessTableBody" class="divide-y divide-amber-100">
+                <!-- Populated by JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- SECTION C: CONFERIDOS CORRETAMENTE (Collapsible/Summary) -->
+        <details class="border border-emerald-200 rounded-xl overflow-hidden group">
+          <summary class="bg-emerald-50 hover:bg-emerald-100/80 text-emerald-900 px-4 py-3 flex items-center justify-between cursor-pointer font-bold text-sm select-none">
+            <div class="flex items-center gap-2">
+              <i data-lucide="check-circle" class="w-4 h-4 text-emerald-600"></i>
+              <span>3. Produtos Conferidos sem Divergência (Clique para expandir)</span>
+            </div>
+            <span id="repOkBadge" class="text-xs bg-emerald-200 text-emerald-900 px-2.5 py-0.5 rounded-full font-semibold">0 itens</span>
+          </summary>
+          <div class="overflow-x-auto border-t border-emerald-200">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead class="bg-slate-50 text-slate-600 text-xs uppercase font-bold border-b border-slate-200">
+                <tr>
+                  <th class="py-2 px-4">Código</th>
+                  <th class="py-2 px-4">Produto</th>
+                  <th class="py-2 px-4 text-right">Quantidade Conferida</th>
+                </tr>
+              </thead>
+              <tbody id="repOkTableBody" class="divide-y divide-slate-100">
+                <!-- Populated by JS -->
+              </tbody>
+            </table>
+          </div>
+        </details>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- APPLICATION LOGIC                                                     -->
+  <!-- ===================================================================== -->
+  <script>
+    // --- State Management ---
+    let inventoryMap = new Map(); // key: normalizedCode -> { code, name, expectedQty, scannedQty, inSpreadsheet, lastUpdated }
+    let currentFilter = 'all';
+    let lastHighlightedCode = null;
+    let soundEnabled = true;
+    let loadedFileName = '';
+    let pendingRawRows = [];
+    let pendingHeaders = [];
+
+    const STORAGE_KEY = 'estoquepro_inventory_v1';
+
+    // --- Audio Feedback (Web Audio API - zero external files) ---
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playBeep(type = 'ok') {
+      if (!soundEnabled) return;
+      try {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === 'ok') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+          gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.09);
+        } else if (type === 'warn') {
+          // Excess or unregistered
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(520, audioCtx.currentTime);
+          osc.frequency.setValueAtTime(660, audioCtx.currentTime + 0.08);
+          gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.18);
+        } else {
+          // Error
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(220, audioCtx.currentTime);
+          gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.22);
+        }
+      } catch (e) {}
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      document.getElementById('soundLabel').textContent = soundEnabled ? 'Som: Ativo' : 'Som: Mudo';
+      const icon = document.getElementById('soundIcon');
+      icon.setAttribute('data-lucide', soundEnabled ? 'volume-2' : 'volume-x');
+      lucide.createIcons();
+    }
+
+    // --- Normalization Helper ---
+    function normalizeCode(raw) {
+      return String(raw || '').trim().toUpperCase();
+    }
+
+    // --- Persistence ---
+    function saveState() {
+      const serialized = {
+        loadedFileName,
+        items: Array.from(inventoryMap.values())
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(serialized));
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.items)) {
+          inventoryMap.clear();
+          parsed.items.forEach(item => {
+            inventoryMap.set(normalizeCode(item.code), item);
+          });
+          loadedFileName = parsed.loadedFileName || '';
+        }
+      } catch (e) {
+        console.error('Erro ao carregar dados salvos:', e);
+      }
+    }
+
+    // --- Spreadsheet Import Logic ---
+    document.getElementById('fileInput').addEventListener('change', function(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      loadedFileName = file.name;
+      const reader = new FileReader();
+
+      reader.onload = function(evt) {
+        try {
+          const data = new Uint8Array(evt.target.result);
+          const workbook = XLSX.read(data, { type: 'array' });
+          const firstSheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[firstSheetName];
+          const rows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+
+          if (!rows || rows.length === 0) {
+            alert('A planilha selecionada está vazia.');
+            return;
+          }
+
+          const headers = Object.keys(rows[0]);
+          const detected = autoDetectColumns(headers);
+
+          if (detected.codeCol && detected.qtyCol) {
+            applyImportedData(rows, detected.codeCol, detected.nameCol, detected.qtyCol);
+          } else {
+            // Open manual mapping modal
+            pendingRawRows = rows;
+            pendingHeaders = headers;
+            populateMappingModal(headers, detected);
+          }
+        } catch (err) {
+          console.error(err);
+          alert('Não foi possível ler o arquivo. Certifique-se de que é uma planilha Excel (.xlsx, .xls) ou CSV válida.');
+        } finally {
+          e.target.value = ''; // Reset input so same file can be re-uploaded
+        }
+      };
+
+      reader.readAsArrayBuffer(file);
+    });
+
+    function autoDetectColumns(headers) {
+      const codeKeywords = ['codigo', 'código', 'cod', 'cód', 'sku', 'ean', 'barras', 'barcode', 'id', 'referencia', 'ref'];
+      const nameKeywords = ['produto', 'descricao', 'descrição', 'nome', 'item', 'titulo', 'material', 'mercadoria'];
+      const qtyKeywords = ['quantidade', 'qtd', 'qtde', 'estoque', 'saldo', 'saldo atual', 'fisico', 'contagem', 'un', 'unidades'];
+
+      const findMatch = (keywords) => {
+        // Exact or startsWith match first
+        for (const h of headers) {
+          const clean = h.toLowerCase().trim();
+          if (keywords.includes(clean)) return h;
+        }
+        // Partial match
+        for (const h of headers) {
+          const clean = h.toLowerCase().trim();
+          if (keywords.some(k => clean.includes(k))) return h;
+        }
+        return '';
+      };
+
+      return {
+        codeCol: findMatch(codeKeywords),
+        nameCol: findMatch(nameKeywords),
+        qtyCol: findMatch(qtyKeywords)
+      };
+    }
+
+    function populateMappingModal(headers, detected) {
+      const codeSel = document.getElementById('mapCodeCol');
+      const nameSel = document.getElementById('mapNameCol');
+      const qtySel = document.getElementById('mapQtyCol');
+
+      const buildOptions = (selectedVal, includeNone = false) => {
+        let html = includeNone ? '<option value="">(Sem descrição)</option>' : '';
+        headers.forEach(h => {
+          html += `<option value="${escapeHtml(h)}" ${h === selectedVal ? 'selected' : ''}>${escapeHtml(h)}</option>`;
+        });
+        return html;
+      };
+
+      codeSel.innerHTML = buildOptions(detected.codeCol || headers[0]);
+      nameSel.innerHTML = buildOptions(detected.nameCol, true);
+      qtySel.innerHTML = buildOptions(detected.qtyCol || headers[headers.length - 1]);
+
+      document.getElementById('mappingModal').classList.remove('hidden');
+    }
+
+    function confirmColumnMapping() {
+      const codeCol = document.getElementById('mapCodeCol').value;
+      const nameCol = document.getElementById('mapNameCol').value;
+      const qtyCol = document.getElementById('mapQtyCol').value;
+
+      if (!codeCol || !qtyCol) {
+        alert('Selecione pelo menos a coluna de Código e a coluna de Quantidade.');
+        return;
+      }
+
+      applyImportedData(pendingRawRows, codeCol, nameCol, qtyCol);
+      closeModal('mappingModal');
+    }
+
+    function applyImportedData(rows, codeCol, nameCol, qtyCol) {
+      // Preserve any already scanned items if user is importing/updating spreadsheet mid-count
+      const existingScans = new Map();
+      inventoryMap.forEach((val, key) => {
+        if (val.scannedQty > 0) {
+          existingScans.set(key, val.scannedQty);
+        }
+      });
+
+      inventoryMap.clear();
+
+      rows.forEach(row => {
+        const rawCode = row[codeCol];
+        const norm = normalizeCode(rawCode);
+        if (!norm) return;
+
+        const rawName = nameCol ? String(row[nameCol] || '').trim() : '';
+        const parsedQty = parseFloat(String(row[qtyCol]).replace(',', '.')) || 0;
+
+        if (inventoryMap.has(norm)) {
+          // Aggregate duplicate SKUs in spreadsheet
+          const existing = inventoryMap.get(norm);
+          existing.expectedQty += parsedQty;
+          if (!existing.name && rawName) existing.name = rawName;
+        } else {
+          inventoryMap.set(norm, {
+            code: String(rawCode).trim(),
+            name: rawName || 'Produto sem descrição',
+            expectedQty: parsedQty,
+            scannedQty: existingScans.get(norm) || 0,
+            inSpreadsheet: true,
+            lastUpdated: existingScans.has(norm) ? Date.now() : 0
+          });
+        }
+      });
+
+      // Re-add scanned items that were NOT in the newly imported spreadsheet
+      existingScans.forEach((scannedQty, norm) => {
+        if (!inventoryMap.has(norm)) {
+          inventoryMap.set(norm, {
+            code: norm,
+            name: 'Produto não cadastrado na planilha',
+            expectedQty: 0,
+            scannedQty: scannedQty,
+            inSpreadsheet: false,
+            lastUpdated: Date.now()
+          });
+        }
+      });
+
+      saveState();
+      updateUI();
+      focusScanner();
+    }
+
+    // --- Scanning & Registering Logic ---
+    document.getElementById('barcodeInput').addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handleRegisterScan();
+      }
+    });
+
+    function handleRegisterScan() {
+      const inputEl = document.getElementById('barcodeInput');
+      const qtyEl = document.getElementById('qtyInput');
+      let rawInput = inputEl.value.trim();
+
+      if (!rawInput) {
+        inputEl.focus();
+        return;
+      }
+
+      // Support multiplier prefix like "10*789123456" or "10x789123456"
+      let multiplier = parseInt(qtyEl.value, 10);
+      if (isNaN(multiplier) || multiplier < 1) multiplier = 1;
+
+      const multMatch = rawInput.match(/^(\d+)\s*[\*xX]\s*(.+)$/);
+      if (multMatch) {
+        multiplier = parseInt(multMatch[1], 10) || 1;
+        rawInput = multMatch[2].trim();
+      }
+
+      const norm = normalizeCode(rawInput);
+      if (!norm) return;
+
+      let item = inventoryMap.get(norm);
+      if (item) {
+        item.scannedQty += multiplier;
+        item.lastUpdated = Date.now();
+      } else {
+        item = {
+          code: rawInput,
+          name: 'Produto não cadastrado na planilha',
+          expectedQty: 0,
+          scannedQty: multiplier,
+          inSpreadsheet: false,
+          lastUpdated: Date.now()
+        };
+        inventoryMap.set(norm, item);
+      }
+
+      lastHighlightedCode = norm;
+      inputEl.value = '';
+      qtyEl.value = '1';
+      inputEl.focus();
+
+      // Determine feedback state
+      const diff = item.scannedQty - item.expectedQty;
+      if (!item.inSpreadsheet || diff > 0) {
+        playBeep('warn');
+      } else {
+        playBeep('ok');
+      }
+
+      renderLastScanFeedback(item, multiplier);
+      saveState();
+      updateUI();
+    }
+
+    function renderLastScanFeedback(item, addedQty) {
+      const container = document.getElementById('lastScanFeedback');
+      const diff = item.scannedQty - item.expectedQty;
+
+      let statusBadge = '';
+      if (!item.inSpreadsheet) {
+        statusBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">Não consta na planilha (+${item.scannedQty})</span>`;
+      } else if (diff === 0) {
+        statusBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">Conferência Exata (${item.scannedQty}/${item.expectedQty})</span>`;
+      } else if (diff < 0) {
+        statusBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-sky-800 border border-sky-300">Parcial: ${item.scannedQty} de ${item.expectedQty} (Faltam ${Math.abs(diff)})</span>`;
+      } else {
+        statusBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">Excedente: +${diff} além da planilha (${item.scannedQty}/${item.expectedQty})</span>`;
+      }
+
+      container.innerHTML = `
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <span class="bg-indigo-600 text-white text-xs font-bold px-2 py-0.5 rounded">+${addedQty} un.</span>
+          <span class="font-mono-code font-bold text-slate-900">${escapeHtml(item.code)}</span>
+          <span class="text-slate-600 font-medium">${escapeHtml(item.name)}</span>
+        </div>
+        <div>${statusBadge}</div>
+      `;
+    }
+
+    // --- Manual Quantity Adjustments inside Table ---
+    function adjustQty(normCode, delta) {
+      const item = inventoryMap.get(normCode);
+      if (!item) return;
+
+      item.scannedQty = Math.max(0, item.scannedQty + delta);
+      item.lastUpdated = Date.now();
+
+      // If item was not in spreadsheet and scannedQty drops to 0, remove it
+      if (!item.inSpreadsheet && item.scannedQty === 0) {
+        inventoryMap.delete(normCode);
+      }
+
+      saveState();
+      updateUI();
+    }
+
+    function setExactQty(normCode, newVal) {
+      const item = inventoryMap.get(normCode);
+      if (!item) return;
+
+      const parsed = parseInt(newVal, 10);
+      item.scannedQty = isNaN(parsed) || parsed < 0 ? 0 : parsed;
+      item.lastUpdated = Date.now();
+
+      if (!item.inSpreadsheet && item.scannedQty === 0) {
+        inventoryMap.delete(normCode);
+      }
+
+      saveState();
+      updateUI();
+    }
+
+    // --- Filtering & Rendering ---
+    function setFilter(filter) {
+      currentFilter = filter;
+      document.querySelectorAll('.filter-btn').forEach(btn => {
+        const isTarget = btn.getAttribute('data-filter') === filter;
+        if (isTarget) {
+          btn.className = 'filter-btn active px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white transition cursor-pointer';
+        } else {
+          const f = btn.getAttribute('data-filter');
+          if (f === 'missing') btn.className = 'filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 hover:bg-rose-100 transition cursor-pointer';
+          else if (f === 'excess') btn.className = 'filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 transition cursor-pointer';
+          else if (f === 'ok') btn.className = 'filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition cursor-pointer';
+          else btn.className = 'filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition cursor-pointer';
+        }
+      });
+      renderTable();
+    }
+
+    function updateUI() {
+      const items = Array.from(inventoryMap.values());
+      const hasSpreadsheet = items.some(i => i.inSpreadsheet);
+
+      // Toggle top banners
+      document.getElementById('emptyStockBanner').classList.toggle('hidden', hasSpreadsheet);
+      document.getElementById('loadedStockBanner').classList.toggle('hidden', !hasSpreadsheet);
+      if (hasSpreadsheet) {
+        document.getElementById('loadedFileName').textContent = loadedFileName || 'Planilha importada';
+        const spreadsheetSkus = items.filter(i => i.inSpreadsheet).length;
+        document.getElementById('loadedFileMeta').textContent = `(${spreadsheetSkus} SKUs cadastrados)`;
+      }
+
+      // Compute KPIs
+      let totalSkus = 0;
+      let totalExpectedUnits = 0;
+      let totalScannedUnits = 0;
+      let scannedSkus = 0;
+      let okCount = 0;
+      let missingCount = 0;
+      let excessCount = 0;
+
+      items.forEach(item => {
+        if (item.inSpreadsheet) {
+          totalSkus++;
+          totalExpectedUnits += item.expectedQty;
+        }
+        if (item.scannedQty > 0) {
+          scannedSkus++;
+          totalScannedUnits += item.scannedQty;
+        }
+
+        const diff = item.scannedQty - item.expectedQty;
+        if (!item.inSpreadsheet || diff > 0) {
+          excessCount++;
+        } else if (diff < 0) {
+          missingCount++;
+        } else if (item.expectedQty > 0 && diff === 0) {
+          okCount++;
+        }
+      });
+
+      document.getElementById('kpiTotalSkus').textContent = totalSkus;
+      document.getElementById('kpiTotalExpectedUnits').textContent = `(${totalExpectedUnits} un.)`;
+      document.getElementById('kpiTotalScannedUnits').textContent = totalScannedUnits;
+      document.getElementById('kpiScannedSkus').textContent = `(${scannedSkus} SKUs)`;
+      document.getElementById('kpiOkCount').textContent = okCount;
+      document.getElementById('kpiMissingCount').textContent = missingCount;
+      document.getElementById('kpiExcessCount').textContent = excessCount;
+
+      // Tab counts
+      document.getElementById('countAll').textContent = items.length;
+      document.getElementById('countScanned').textContent = scannedSkus;
+      document.getElementById('countMissing').textContent = missingCount;
+      document.getElementById('countExcess').textContent = excessCount;
+      document.getElementById('countOk').textContent = okCount;
+
+      renderTable();
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById('inventoryTableBody');
+      const searchQuery = document.getElementById('tableSearchInput').value.trim().toLowerCase();
+
+      let items = Array.from(inventoryMap.values());
+
+      // Sort: most recently scanned first, then by code
+      items.sort((a, b) => {
+        if (b.lastUpdated !== a.lastUpdated) return b.lastUpdated - a.lastUpdated;
+        return a.code.localeCompare(b.code);
+      });
+
+      // Apply category filter
+      items = items.filter(item => {
+        const diff = item.scannedQty - item.expectedQty;
+        if (currentFilter === 'scanned') return item.scannedQty > 0;
+        if (currentFilter === 'missing') return item.inSpreadsheet && diff < 0;
+        if (currentFilter === 'excess') return !item.inSpreadsheet || diff > 0;
+        if (currentFilter === 'ok') return item.inSpreadsheet && item.expectedQty > 0 && diff === 0;
+        return true;
+      });
+
+      // Apply text search
+      if (searchQuery) {
+        items = items.filter(item =>
+          item.code.toLowerCase().includes(searchQuery) ||
+          item.name.toLowerCase().includes(searchQuery)
+        );
+      }
+
+      if (items.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="6" class="py-12 text-center text-slate-400">
+              <div class="flex flex-col items-center justify-center gap-2">
+                <i data-lucide="inbox" class="w-8 h-8 text-slate-300"></i>
+                <p class="text-sm font-medium text-slate-500">Nenhum produto encontrado neste filtro.</p>
+                <p class="text-xs">Importe sua planilha de estoque ou bipe um código acima para começar.</p>
+              </div>
+            </td>
+          </tr>
+        `;
+        lucide.createIcons();
+        return;
+      }
+
+      tbody.innerHTML = items.map(item => {
+        const norm = normalizeCode(item.code);
+        const diff = item.scannedQty - item.expectedQty;
+        const isHighlighted = norm === lastHighlightedCode;
+
+        let diffText = '0';
+        let diffClass = 'text-slate-400';
+        let statusHtml = '';
+
+        if (!item.inSpreadsheet) {
+          diffText = `+${item.scannedQty}`;
+          diffClass = 'text-amber-600 font-bold';
+          statusHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Não Cadastrado</span>`;
+        } else if (diff === 0) {
+          diffText = '0';
+          diffClass = 'text-emerald-600 font-bold';
+          statusHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Conferido OK</span>`;
+        } else if (diff < 0) {
+          diffText = `${diff}`;
+          diffClass = 'text-rose-600 font-bold';
+          statusHtml = item.scannedQty === 0
+            ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">Pendente</span>`
+            : `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-800">Falta ${Math.abs(diff)}</span>`;
+        } else {
+          diffText = `+${diff}`;
+          diffClass = 'text-amber-600 font-bold';
+          statusHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">A Mais (+${diff})</span>`;
+        }
+
+        return `
+          <tr class="hover:bg-slate-50/80 transition ${isHighlighted ? 'row-flash' : ''}">
+            <td class="py-3 px-4 sm:px-6 font-mono-code font-bold text-slate-800 whitespace-nowrap">${escapeHtml(item.code)}</td>
+            <td class="py-3 px-4 text-slate-700 font-medium">${escapeHtml(item.name)}</td>
+            <td class="py-3 px-4 text-right font-mono-code text-slate-600">${item.inSpreadsheet ? item.expectedQty : '—'}</td>
+            <td class="py-3 px-4">
+              <div class="flex items-center justify-center gap-1">
+                <button onclick="adjustQty('${escapeJs(norm)}', -1)" class="w-7 h-7 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition cursor-pointer" title="Diminuir 1">-</button>
+                <input
+                  type="number"
+                  min="0"
+                  value="${item.scannedQty}"
+                  onchange="setExactQty('${escapeJs(norm)}', this.value)"
+                  class="w-16 text-center font-mono-code font-bold text-slate-900 bg-white border border-slate-200 rounded-md py-1 text-sm focus:border-indigo-500 outline-none"
+                />
+                <button onclick="adjustQty('${escapeJs(norm)}', 1)" class="w-7 h-7 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition cursor-pointer" title="Adicionar 1">+</button>
+              </div>
+            </td>
+            <td class="py-3 px-4 text-right font-mono-code ${diffClass}">${diffText}</td>
+            <td class="py-3 px-4 sm:px-6 text-center whitespace-nowrap">${statusHtml}</td>
+          </tr>
+        `;
+      }).join('');
+
+      lastHighlightedCode = null;
+      lucide.createIcons();
+    }
+
+    // --- Nova Contagem Actions ---
+    function openNewCountModal() {
+      document.getElementById('newCountModal').classList.remove('hidden');
+    }
+
+    function resetCountKeepStock() {
+      inventoryMap.forEach((item, key) => {
+        if (!item.inSpreadsheet) {
+          inventoryMap.delete(key);
+        } else {
+          item.scannedQty = 0;
+          item.lastUpdated = 0;
+        }
+      });
+      document.getElementById('lastScanFeedback').innerHTML = `
+        <div class="flex items-center gap-2 text-amber-600 font-medium">
+          <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+          <span>Nova contagem iniciada! Todas as leituras foram zeradas e a planilha base foi mantida.</span>
+        </div>
+      `;
+      saveState();
+      updateUI();
+      closeModal('newCountModal');
+      focusScanner();
+    }
+
+    function resetEverything() {
+      inventoryMap.clear();
+      loadedFileName = '';
+      localStorage.removeItem(STORAGE_KEY);
+      document.getElementById('lastScanFeedback').innerHTML = `
+        <div class="flex items-center gap-2 text-slate-400">
+          <i data-lucide="info" class="w-4 h-4"></i>
+          <span>Sistema reiniciado. Importe uma nova planilha ou comece a bipar produtos.</span>
+        </div>
+      `;
+      updateUI();
+      closeModal('newCountModal');
+      focusScanner();
+    }
+
+    // --- Generate Report (Faltas & Produtos a Mais) ---
+    function generateReport() {
+      const items = Array.from(inventoryMap.values());
+      if (items.length === 0) {
+        alert('Nenhum produto cadastrado ou bipado ainda para gerar o relatório.');
+        return;
+      }
+
+      const missingList = [];
+      const excessList = [];
+      const okList = [];
+
+      let totalExpected = 0;
+      let totalCounted = 0;
+      let totalMissingUnits = 0;
+      let totalExcessUnits = 0;
+
+      items.forEach(item => {
+        totalExpected += item.expectedQty;
+        totalCounted += item.scannedQty;
+        const diff = item.scannedQty - item.expectedQty;
+
+        if (!item.inSpreadsheet || diff > 0) {
+          const excessQty = !item.inSpreadsheet ? item.scannedQty : diff;
+          totalExcessUnits += excessQty;
+          excessList.push({ ...item, excessQty });
+        } else if (diff < 0) {
+          const missingQty = Math.abs(diff);
+          totalMissingUnits += missingQty;
+          missingList.push({ ...item, missingQty });
+        } else {
+          okList.push(item);
+        }
+      });
+
+      // Timestamp
+      const now = new Date();
+      document.getElementById('reportTimestamp').textContent =
+        `Gerado em ${now.toLocaleDateString('pt-BR')} às ${now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` +
+        (loadedFileName ? ` • Base: ${loadedFileName}` : '');
+
+      // Summary KPIs
+      document.getElementById('repExpectedTotal').textContent = `${totalExpected} un.`;
+      document.getElementById('repCountedTotal').textContent = `${totalCounted} un.`;
+      document.getElementById('repMissingSummary').textContent = `${missingList.length} SKUs (-${totalMissingUnits} un.)`;
+      document.getElementById('repExcessSummary').textContent = `${excessList.length} SKUs (+${totalExcessUnits} un.)`;
+
+      // Badges
+      document.getElementById('repMissingBadge').textContent = `${missingList.length} ${missingList.length === 1 ? 'produto' : 'produtos'}`;
+      document.getElementById('repExcessBadge').textContent = `${excessList.length} ${excessList.length === 1 ? 'produto' : 'produtos'}`;
+      document.getElementById('repOkBadge').textContent = `${okList.length} ${okList.length === 1 ? 'produto' : 'produtos'}`;
+
+      // Table 1: Faltas
+      const missingTbody = document.getElementById('repMissingTableBody');
+      if (missingList.length === 0) {
+        missingTbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-slate-400 text-xs">Nenhuma falta identificada! Todos os produtos da planilha foram encontrados.</td></tr>`;
+      } else {
+        missingTbody.innerHTML = missingList.map(m => `
+          <tr class="hover:bg-rose-50/40">
+            <td class="py-2.5 px-4 font-mono-code font-bold text-slate-800">${escapeHtml(m.code)}</td>
+            <td class="py-2.5 px-4 text-slate-700">${escapeHtml(m.name)}</td>
+            <td class="py-2.5 px-4 text-right font-mono-code text-slate-600">${m.expectedQty}</td>
+            <td class="py-2.5 px-4 text-right font-mono-code text-slate-800 font-semibold">${m.scannedQty}</td>
+            <td class="py-2.5 px-4 text-right font-mono-code font-bold text-rose-600">-${m.missingQty}</td>
+          </tr>
+        `).join('');
+      }
+
+      // Table 2: Produtos a Mais
+      const excessTbody = document.getElementById('repExcessTableBody');
+      if (excessList.length === 0) {
+        excessTbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-slate-400 text-xs">Nenhum produto excedente ou não cadastrado foi bipado.</td></tr>`;
+      } else {
+        excessTbody.innerHTML = excessList.map(e => `
+          <tr class="hover:bg-amber-50/40">
+            <td class="py-2.5 px-4 font-mono-code font-bold text-slate-800">${escapeHtml(e.code)}</td>
+            <td class="py-2.5 px-4 text-slate-700">
+              ${escapeHtml(e.name)}
+              ${!e.inSpreadsheet ? '<span class="ml-2 text-[10px] uppercase font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">Fora da planilha</span>' : ''}
+            </td>
+            <td class="py-2.5 px-4 text-right font-mono-code text-slate-600">${e.inSpreadsheet ? e.expectedQty : 0}</td>
+            <td class="py-2.5 px-4 text-right font-mono-code text-slate-800 font-semibold">${e.scannedQty}</td>
+            <td class="py-2.5 px-4 text-right font-mono-code font-bold text-amber-600">+${e.excessQty}</td>
+          </tr>
+        `).join('');
+      }
+
+      // Table 3: Conferidos OK
+      const okTbody = document.getElementById('repOkTableBody');
+      if (okList.length === 0) {
+        okTbody.innerHTML = `<tr><td colspan="3" class="py-4 text-center text-slate-400 text-xs">Nenhum produto com contagem exata ainda.</td></tr>`;
+      } else {
+        okTbody.innerHTML = okList.map(o => `
+          <tr>
+            <td class="py-2 px-4 font-mono-code font-semibold text-slate-700">${escapeHtml(o.code)}</td>
+            <td class="py-2 px-4 text-slate-600">${escapeHtml(o.name)}</td>
+            <td class="py-2 px-4 text-right font-mono-code font-bold text-emerald-700">${o.scannedQty} un.</td>
+          </tr>
+        `).join('');
+      }
+
+      document.getElementById('reportModal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    // --- Export Report to Excel (.xlsx) ---
+    function exportReportExcel() {
+      const items = Array.from(inventoryMap.values());
+      const faltasSheet = [];
+      const sobrasSheet = [];
+      const geralSheet = [];
+
+      items.forEach(item => {
+        const diff = item.scannedQty - item.expectedQty;
+        let status = 'Conferido OK';
+        if (!item.inSpreadsheet) status = 'Não Cadastrado (A Mais)';
+        else if (diff < 0) status = 'Falta';
+        else if (diff > 0) status = 'A Mais';
+
+        geralSheet.push({
+          'Código': item.code,
+          'Produto': item.name,
+          'Qtd. Planilha': item.expectedQty,
+          'Qtd. Contada': item.scannedQty,
+          'Diferença': diff,
+          'Status': status
+        });
+
+        if (item.inSpreadsheet && diff < 0) {
+          faltasSheet.push({
+            'Código': item.code,
+            'Produto': item.name,
+            'Qtd. Planilha': item.expectedQty,
+            'Qtd. Contada': item.scannedQty,
+            'Qtd. Faltante': Math.abs(diff)
+          });
+        } else if (!item.inSpreadsheet || diff > 0) {
+          sobrasSheet.push({
+            'Código': item.code,
+            'Produto': item.name,
+            'Observação': item.inSpreadsheet ? 'Saldo acima da planilha' : 'Produto não cadastrado na planilha',
+            'Qtd. Planilha': item.expectedQty,
+            'Qtd. Contada': item.scannedQty,
+            'Qtd. Excedente': !item.inSpreadsheet ? item.scannedQty : diff
+          });
+        }
+      });
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(faltasSheet.length ? faltasSheet : [{ 'Aviso': 'Nenhuma falta encontrada' }]), 'Faltas');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sobrasSheet.length ? sobrasSheet : [{ 'Aviso': 'Nenhum produto a mais encontrado' }]), 'Produtos_a_Mais');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(geralSheet), 'Conferencia_Completa');
+
+      const dateStr = new Date().toISOString().slice(0, 10);
+      XLSX.writeFile(wb, `EstoquePro_Relatorio_${dateStr}.xlsx`);
+    }
+
+    // --- Utilities ---
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+      focusScanner();
+    }
+
+    function focusScanner() {
+      setTimeout(() => {
+        const input = document.getElementById('barcodeInput');
+        if (input) input.focus();
+      }, 60);
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function escapeJs(str) {
+      return String(str || '').replace(/\/g, '\\').replace(/'/g, "\'");
+    }
+
+    // --- Boot ---
+    window.addEventListener('DOMContentLoaded', () => {
+      loadState();
+      updateUI();
+      lucide.createIcons();
+      focusScanner();
+    });
+  </script>
+</body>
+</html>
